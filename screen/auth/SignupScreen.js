@@ -1,45 +1,76 @@
 import React, { useState } from 'react';
 import { View, Text, TextInput, TouchableOpacity, Image, StyleSheet, Alert, Linking } from 'react-native';
+import AsyncStorage from '@react-native-async-storage/async-storage';
+
+// Note: We're not calling registerUser here anymore
+// import { registerUser } from '../../services/userService';
 
 const SignupScreen = ({ navigation }) => {
   const [prenom, setPrenom] = useState('');
   const [nom, setNom] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [isLoading, setIsLoading] = useState(false);
 
-  const handleSignup = () => {
-    if (!prenom.trim() && !nom.trim() && !email.trim() && !password.trim()) {
-      Alert.alert('Missing Information', 'Please fill in all the fields.');
-      return;
-    }
-
+  const validateInputs = () => {
     if (!prenom.trim()) {
       Alert.alert('Missing First Name', 'Please enter your first name.');
-      return;
+      return false;
     }
 
     if (!nom.trim()) {
       Alert.alert('Missing Last Name', 'Please enter your last name.');
-      return;
+      return false;
     }
 
     if (!email.trim()) {
       Alert.alert('Missing Email', 'Please enter your email address.');
-      return;
+      return false;
     }
 
     if (!email.includes('@')) {
       Alert.alert('Invalid Email', "Email address must contain '@'.");
-      return;
+      return false;
     }
 
     if (!password.trim()) {
       Alert.alert('Missing Password', 'Please enter your password.');
-      return;
+      return false;
     }
 
-    // If everything is valid
-    navigation.navigate('RoleChoice');
+    return true;
+  };
+
+  const handleSignup = async () => {
+    try {
+      // Validate all inputs first
+      if (!validateInputs()) {
+        return;
+      }
+
+      setIsLoading(true);
+
+      // Prepare user data according to CreateUserDTO in the Spring backend
+      const userData = {
+        firstName: prenom,
+        lastName: nom,
+        email: email,
+        password: password
+        // Role will be added in the RoleChoiceScreen
+      };
+
+      // Store the user data in AsyncStorage for the next screen
+      await AsyncStorage.setItem('pendingUserData', JSON.stringify(userData));
+
+      // Navigate to role selection screen
+      navigation.navigate('RoleChoice');
+
+    } catch (error) {
+      console.error('Error storing user data:', error);
+      Alert.alert('Registration Failed', 'An error occurred while processing your information.');
+    } finally {
+      setIsLoading(false);
+    }
   };
 
   // Function to handle social media redirects
@@ -88,6 +119,7 @@ const SignupScreen = ({ navigation }) => {
         value={email}
         onChangeText={setEmail}
         keyboardType="email-address"
+        autoCapitalize="none"
       />
       <TextInput
         placeholder="Password"
@@ -117,8 +149,12 @@ const SignupScreen = ({ navigation }) => {
         </TouchableOpacity>
       </View>
 
-      <TouchableOpacity style={styles.signupBtn} onPress={handleSignup}>
-        <Text style={styles.signupText}>Sign Up</Text>
+      <TouchableOpacity
+        style={[styles.signupBtn, isLoading && styles.disabledBtn]}
+        onPress={handleSignup}
+        disabled={isLoading}
+      >
+        <Text style={styles.signupText}>{isLoading ? 'Processing...' : 'Continue'}</Text>
       </TouchableOpacity>
 
       <View style={styles.imageContainer}>
@@ -132,33 +168,33 @@ const SignupScreen = ({ navigation }) => {
 export default SignupScreen;
 
 const styles = StyleSheet.create({
-  container: { 
+  container: {
     flex: 1,
     paddingHorizontal: 20,
     backgroundColor: '#fff',
     justifyContent: 'center',
     alignItems: 'center',
   },
-  title: { 
+  title: {
     fontSize: 22,
     fontWeight: 'bold',
     textAlign: 'center',
     marginBottom: 20,
     color: '#1A2B4D',
   },
-  input: { 
+  input: {
     backgroundColor: '#f2f2f2',
     padding: 12,
     borderRadius: 10,
     marginBottom: 15,
     width: '80%',
   },
-  socialText: { 
+  socialText: {
     textAlign: 'center',
     color: '#444',
     marginVertical: 15,
   },
-  socialRow: { 
+  socialRow: {
     flexDirection: 'row',
     justifyContent: 'space-around',
     width: '80%',
@@ -169,7 +205,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 20,
     borderRadius: 8,
     backgroundColor: '#fff',
-    justifyContent: 'center', 
+    justifyContent: 'center',
     alignItems: 'center',
   },
   socialLogo: {
@@ -182,14 +218,17 @@ const styles = StyleSheet.create({
     height: 35,  // Adjust according to your preference
     resizeMode: 'contain',
   },
-  signupBtn: { 
+  signupBtn: {
     backgroundColor: '#1A2B4D',
     padding: 15,
     borderRadius: 10,
     marginTop: 10,
     width: '80%',
   },
-  signupText: { 
+  disabledBtn: {
+    backgroundColor: '#8896b3', // Lighter color when disabled
+  },
+  signupText: {
     color: '#fff',
     textAlign: 'center',
     fontWeight: 'bold',
@@ -210,6 +249,6 @@ const styles = StyleSheet.create({
     position: 'absolute',
     width: '100%',
     height: '100%',
-    backgroundColor: 'rgba(255, 255, 255, 0.3)', // transparent white (0.2 = 20% opacity)
+    backgroundColor: 'rgba(255, 255, 255, 0.3)', // transparent white (0.3 = 30% opacity)
   },
 });
