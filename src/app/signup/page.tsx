@@ -3,6 +3,7 @@
 import { useState } from 'react';
 import { FaUser, FaEnvelope, FaLock } from 'react-icons/fa';
 import { useRouter } from 'next/navigation';
+import { registerUser } from '../../services/userService'; // Import the updated service
 
 export default function SignupPage() {
   const [formData, setFormData] = useState({
@@ -12,16 +13,18 @@ export default function SignupPage() {
     password: '',
   });
   const [error, setError] = useState('');
+  const [loading, setLoading] = useState(false);
   const [showPopup, setShowPopup] = useState(false);
   const router = useRouter();
 
-  const handleChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleChange = (e) => {
     setFormData({ ...formData, [e.target.id]: e.target.value });
   };
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e) => {
     e.preventDefault();
 
+    // Form validation
     if (!formData.firstName || !formData.lastName || !formData.email || !formData.password) {
       setError('Please fill in all fields.');
       return;
@@ -33,13 +36,48 @@ export default function SignupPage() {
     }
 
     setError('');
-    // Afficher le popup au lieu d’envoyer les données
+    
+    // Show role selection popup
     setShowPopup(true);
   };
 
-  const handleRoleSelect = (role: 'compagn' | 'investor') => {
-    // Redirige selon le rôle choisi
-    router.push(`/signup/${role}`);
+  const handleRoleSelect = async (role) => {
+    try {
+      setLoading(true);
+      
+      // Prepare user data for backend
+      const userData = {
+        firstName: formData.firstName,
+        lastName: formData.lastName,
+        email: formData.email,
+        password: formData.password,
+        role: role.toUpperCase() // Convert to uppercase if backend expects it that way
+      };
+      
+      // Call the registration endpoint
+      const response = await registerUser(userData);
+      
+      // Handle successful registration
+      console.log('User registered successfully:', response);
+      
+      // Redirect to the appropriate page based on role
+      router.push(`/signup/${role}`);
+    } catch (error) {
+      // Handle registration errors
+      console.error('Registration error:', error);
+      
+      // Check if we have a specific error message from the backend
+      if (error.response && error.response.data) {
+        setError(error.response.data.message || 'Registration failed. Please try again.');
+      } else {
+        setError('Registration failed. Please check your connection and try again.');
+      }
+      
+      // Close the popup to show the error
+      setShowPopup(false);
+    } finally {
+      setLoading(false);
+    }
   };
 
   return (
@@ -101,8 +139,9 @@ export default function SignupPage() {
             <button
               type="submit"
               className="bg-blue-900 text-white px-8 py-2 rounded-md hover:bg-blue-800 transition"
+              disabled={loading}
             >
-              Sign Up
+              {loading ? 'Processing...' : 'Sign Up'}
             </button>
           </div>
         </form>
@@ -115,16 +154,18 @@ export default function SignupPage() {
               Before you jump in, choose your status.
             </h2>
             <button
-              onClick={() => handleRoleSelect('compagn')}
+              onClick={() => handleRoleSelect('ENTREPRISE')}
               className="bg-blue-900 text-white w-full py-2 rounded-md mb-3"
+              disabled={loading}
             >
-              Compagn
+              {loading ? 'Processing...' : 'Compagn'}
             </button>
             <button
-              onClick={() => handleRoleSelect('investor')}
+              onClick={() => handleRoleSelect('INVESTISSEUR')}
               className="bg-blue-900 text-white w-full py-2 rounded-md"
+              disabled={loading}
             >
-              Investor
+              {loading ? 'Processing...' : 'Investor'}
             </button>
           </div>
         </div>
