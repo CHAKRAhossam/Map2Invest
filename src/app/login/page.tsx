@@ -9,24 +9,64 @@ export default function LoginPage() {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [error, setError] = useState('');
+  const [isLoading, setIsLoading] = useState(false);
   const router = useRouter();
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    setIsLoading(true);
+    setError('');
 
+    // Client-side validation
     if (!email.includes('@')) {
       setError('Please enter a valid email address.');
+      setIsLoading(false);
       return;
     }
 
     if (!password) {
       setError('Password is required.');
+      setIsLoading(false);
       return;
     }
 
-    setError('');
-    // ✅ Redirection vers /companyspace au lieu de /company/companydashboard
-    router.push('/companyspace');
+    try {
+      // Call the backend login endpoint
+      const response = await fetch('http://localhost:8080/users/login', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          email,
+          password,
+        }),
+      });
+
+      if (!response.ok) {
+        const errorData = await response.json();
+        throw new Error(errorData.message || 'Login failed');
+      }
+
+      const userData = await response.json();
+      
+      // Store user data in session/local storage
+      localStorage.setItem('user', JSON.stringify(userData));
+      
+      // Redirect based on user role
+      if (userData.role === 'INVESTISSEUR') {
+        router.push('/investisseur/dashboard');
+      } else if (userData.role === 'ENTREPRISE') {
+        router.push('/entreprise/dashboard');
+      } else {
+        // Default redirect if role is not recognized
+        router.push('/');
+      }
+    } catch (err) {
+      setError(err.message || 'Login failed. Please check your credentials.');
+    } finally {
+      setIsLoading(false);
+    }
   };
 
   return (
@@ -64,9 +104,10 @@ export default function LoginPage() {
           {error && <p className="text-sm text-red-600">{error}</p>}
           <button
             type="submit"
-            className="w-full bg-blue-900 text-white py-2 rounded-md hover:bg-blue-800 transition"
+            disabled={isLoading}
+            className="w-full bg-blue-900 text-white py-2 rounded-md hover:bg-blue-800 transition disabled:opacity-70 disabled:cursor-not-allowed"
           >
-            Login
+            {isLoading ? 'Logging in...' : 'Login'}
           </button>
         </form>
         <div className="mt-4 text-center">
