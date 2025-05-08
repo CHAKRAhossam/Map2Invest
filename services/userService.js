@@ -1,8 +1,8 @@
 import axios from 'axios';
 
 // Constants for different environments
-const LOCAL_IP = '10.0.2.2'; // Your development machine's IP
-const EMULATOR_LOCALHOST = '10.0.2.2'; // Special IP for Android emulator to reach host machine
+const LOCAL_IP = '127.0.0.1'; // Your development machine's IP
+const EMULATOR_LOCALHOST = '127.0.0.1'; // Special IP for Android emulator to reach host machine
 
 // Determine which base URL to use based on environment
 const getBaseUrl = () => {
