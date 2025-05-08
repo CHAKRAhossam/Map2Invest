@@ -110,5 +110,10 @@ public class UserService {
         return userRepository.findById(id);
     }
 
-
+    // Authenticate user /userService
+    public Optional<UserDTO> authenticate(String email, String password) {
+        return userRepository.findByEmail(email)
+                .filter(user -> passwordEncoder.matches(password, user.getPassword()))
+                .map(UserDTO::fromEntity);
+    }
 }

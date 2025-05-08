@@ -31,7 +31,14 @@ public class UserController {
         }
     }
 
-
+// Login endpoint
+    @PostMapping("/login")
+    public ResponseEntity<UserDTO> loginUser(@RequestBody LoginRequestDTO loginRequest) {
+        Optional<UserDTO> loggedUser = userService.authenticate(loginRequest.getEmail(), loginRequest.getPassword());
+        return loggedUser
+                .map(user -> new ResponseEntity<>(user, HttpStatus.OK))
+                .orElse(new ResponseEntity<>(HttpStatus.UNAUTHORIZED));
+    }
 
     // Get all users
     @GetMapping
