@@ -4,6 +4,7 @@ import { NavigationContainer } from '@react-navigation/native';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
 
 import SignupScreen from '../screen/auth/SignupScreen';
+import LoginScreen from '../screen/auth/LoginScreen';
 import RoleChoiceScreen from '../screen/auth/RoleChoiceScreen';
 import HomeScreen from '../screen/auth/HomeScreen';
 import CompanyForm from '../screen/company/CompanyForm';
@@ -24,6 +25,7 @@ export default function AppNavigation() {
   <Stack.Screen name="RoleChoice" component={RoleChoiceScreen} options={{ headerShown: false }}/>
   <Stack.Screen name="InvestorForm" component={InvestorForm} options={{ headerShown: false }}/>
   <Stack.Screen name="CompanyForm" component={CompanyForm} options={{ headerShown: false }}/>
+  <Stack.Screen name="Login" component={LoginScreen} />
 
 </Stack.Navigator>
 
