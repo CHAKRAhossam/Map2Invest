@@ -56,11 +56,12 @@ const RoleChoiceScreen = ({ navigation }) => {
           text: 'OK',
           onPress: () => {
             // Determine which form to navigate to based on role
-            if (role === 'Company') {
+            if (role === 'ENTREPRISE') {
               navigation.navigate('CompanyForm');
             } else {
               navigation.navigate('InvestorForm');
             }
+            
           }
         }]
       );
