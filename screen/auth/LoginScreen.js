@@ -8,40 +8,31 @@ const LoginScreen = ({ navigation }) => {
   const [password, setPassword] = useState('');
   const [isLoading, setIsLoading] = useState(false);
 
-  const handleLogin = async () => {
-    // Input validation
-    if (!email.trim() && !password.trim()) {
-      Alert.alert('Missing Information', 'Please fill in both email and password.');
-      return;
-    }
-
+  const validateInputs = () => {
     if (!email.trim()) {
       Alert.alert('Missing Email', 'Please enter your email address.');
-      return;
+      return false;
     }
-
     if (!email.includes('@')) {
       Alert.alert('Invalid Email', "Email address must contain '@'.");
-      return;
+      return false;
     }
-
     if (!password.trim()) {
       Alert.alert('Missing Password', 'Please enter your password.');
-      return;
+      return false;
     }
-
-    // All validation checks passed, proceed with login
+    return true;
+  };
+  
+  const handleLogin = async () => {
+    if (!validateInputs()) return;
+  
     try {
       setIsLoading(true);
       const userData = await loginUser(email, password);
-
-      // Login successful
       console.log('Login successful:', userData);
-
-
-      // Navigate based on user role if needed
+  
       if (userData.role) {
-        // Navigate to appropriate dashboard based on user role
         switch(userData.role) {
           case 'INVESTISSEUR':
             navigation.navigate('InvestisseurDashboard');
@@ -53,26 +44,21 @@ const LoginScreen = ({ navigation }) => {
             navigation.navigate('Home');
         }
       } else {
-        // Default navigation if no role or role handling
         navigation.navigate('Home');
       }
     } catch (error) {
-      // Handle login errors
       console.error('Login error:', error);
-
-      // Display appropriate error message
       if (error.response && error.response.status === 401) {
         Alert.alert('Login Failed', 'Invalid email or password. Please try again.');
       } else {
-        Alert.alert(
-          'Login Error',
-          'Unable to connect to the server. Please check your internet connection and try again.'
-        );
+        Alert.alert('Login Error', 'Unable to connect to the server. Please check your internet connection and try again.');
       }
     } finally {
       setIsLoading(false);
     }
   };
+  
+
 
   return (
     <View style={styles.container}>
