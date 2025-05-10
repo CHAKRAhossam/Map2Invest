@@ -17,10 +17,8 @@ variables:
   projectDirectory: '$(System.DefaultWorkingDirectory)/map2invest-backend'
   MAVEN_CACHE_FOLDER: $(Pipeline.Workspace)/.m2/repository
   MAVEN_OPTS: '-Dmaven.repo.local=$(MAVEN_CACHE_FOLDER)'
-  # Use existing system installations
   JAVA_HOME: 'C:\Program Files\Java\jdk-24'
   MAVEN_HOME: 'C:\Program Files\Maven\apache-maven-3.9.9'
-  PATH: '$(JAVA_HOME)\bin;$(MAVEN_HOME)\bin;$(PATH)'
 
 stages:
   - stage: Build
@@ -29,6 +27,13 @@ stages:
       - job: BuildAndTest
         displayName: Build and Run Tests
         steps:
+          # First, properly set the PATH without circular reference
+          - powershell: |
+              $newPath = "$env:JAVA_HOME\bin;$env:MAVEN_HOME\bin;$env:PATH"
+              Write-Host "##vso[task.setvariable variable=PATH]$newPath"
+              Write-Host "Updated PATH: $newPath"
+            displayName: 'Set Environment Path'
+
           # Verify environment
           - script: |
               echo "Java Version:"
@@ -54,12 +59,13 @@ stages:
                 maven | "$(Agent.OS)"
               path: $(MAVEN_CACHE_FOLDER)
 
-          # Combined build and test
+          # Build and test
           - script: |
               mvn clean verify -B $(MAVEN_OPTS) -Dspring.profiles.active=test
             displayName: 'Build and Test'
             env:
               JAVA_HOME: $(JAVA_HOME)
+              MAVEN_HOME: $(MAVEN_HOME)
 
           # Generate code coverage report
           - script: |
