@@ -10,12 +10,17 @@ pool:
   name: 'Map2Invest-Local-Agents'
   demands:
     - java
+    - maven
 
 variables:
   buildConfiguration: 'Release'
   projectDirectory: '$(System.DefaultWorkingDirectory)/map2invest-backend'
   MAVEN_CACHE_FOLDER: $(Pipeline.Workspace)/.m2/repository
   MAVEN_OPTS: '-Dmaven.repo.local=$(MAVEN_CACHE_FOLDER)'
+  # Use existing system installations
+  JAVA_HOME: 'C:\Program Files\Java\jdk-24'
+  MAVEN_HOME: 'C:\Program Files\Maven\apache-maven-3.9.9'
+  PATH: '$(JAVA_HOME)\bin;$(MAVEN_HOME)\bin;$(PATH)'
 
 stages:
   - stage: Build
@@ -24,27 +29,15 @@ stages:
       - job: BuildAndTest
         displayName: Build and Run Tests
         steps:
-          # Install Java 21 (LTS)
+          # Verify environment
           - script: |
-              sudo apt update
-              sudo apt install -y openjdk-21-jdk
-              echo "##vso[task.setvariable variable=JAVA_HOME]/usr/lib/jvm/java-21-openjdk-amd64"
-            displayName: 'Install JDK 21 (LTS)'
-            condition: eq(variables['Agent.OS'], 'Linux')
-
-          # For Windows agents (alternative)
-          - powershell: |
-              choco install openjdk21 -y
-              $javaHome = "C:\Program Files\Eclipse Adoptium\jdk-21.0.x-hotspot"
-              Write-Host "##vso[task.setvariable variable=JAVA_HOME]$javaHome"
-            displayName: 'Install JDK 21 on Windows'
-            condition: eq(variables['Agent.OS'], 'Windows_NT')
-
-          # Verify Java installation
-          - script: |
+              echo "Java Version:"
               java -version
+              echo "Maven Version:"
+              mvn -version
               echo "JAVA_HOME: $JAVA_HOME"
-            displayName: 'Verify Java Installation'
+              echo "MAVEN_HOME: $MAVEN_HOME"
+            displayName: 'Verify Environment'
 
           # Setup Maven environment
           - task: MavenAuthenticate@0
@@ -61,30 +54,25 @@ stages:
                 maven | "$(Agent.OS)"
               path: $(MAVEN_CACHE_FOLDER)
 
-          # Combined build and test command (more efficient)
-          - task: Maven@3
-            displayName: 'Build, Test and Package'
-            inputs:
-              mavenPomFile: '$(projectDirectory)/pom.xml'
-              goals: 'clean verify'
-              options: '-B $(MAVEN_OPTS) -Dspring.profiles.active=test'
-              javaHomeOption: 'Path'
-              jdkDirectory: '$(JAVA_HOME)'
-              mavenVersionOption: 'Default'
-              publishJUnitResults: true
-              testResultsFiles: '**/surefire-reports/TEST-*.xml'
+          # Combined build and test
+          - script: |
+              mvn clean verify -B $(MAVEN_OPTS) -Dspring.profiles.active=test
+            displayName: 'Build and Test'
+            env:
+              JAVA_HOME: $(JAVA_HOME)
 
           # Generate code coverage report
-          - task: Maven@3
+          - script: |
+              mvn jacoco:report -B $(MAVEN_OPTS)
             displayName: 'Generate Code Coverage Report'
+
+          # Publish test results
+          - task: PublishTestResults@2
+            displayName: 'Publish Test Results'
             inputs:
-              mavenPomFile: '$(projectDirectory)/pom.xml'
-              goals: 'jacoco:report'
-              options: '-B $(MAVEN_OPTS)'
-              javaHomeOption: 'Path'
-              jdkDirectory: '$(JAVA_HOME)'
-              mavenVersionOption: 'Default'
-              publishJUnitResults: false
+              testResultsFiles: '**/surefire-reports/TEST-*.xml'
+              testRunTitle: 'Test Results'
+            condition: succeededOrFailed()
 
           # Publish code coverage results
           - task: PublishCodeCoverageResults@1
@@ -94,18 +82,17 @@ stages:
               summaryFileLocation: '$(projectDirectory)/target/site/jacoco/jacoco.xml'
               reportDirectory: '$(projectDirectory)/target/site/jacoco'
 
-          # Create artifact: JAR file
+          # Publish artifacts
           - task: CopyFiles@2
-            displayName: 'Copy JAR files to staging directory'
+            displayName: 'Copy JAR files'
             inputs:
               SourceFolder: '$(projectDirectory)/target'
               Contents: '*.jar'
               TargetFolder: '$(Build.ArtifactStagingDirectory)'
             condition: succeededOrFailed()
 
-          # Publish the artifacts
           - task: PublishBuildArtifacts@1
-            displayName: 'Publish Build Artifacts'
+            displayName: 'Publish Artifacts'
             inputs:
               PathtoPublish: '$(Build.ArtifactStagingDirectory)'
               ArtifactName: 'backend-artifacts'
