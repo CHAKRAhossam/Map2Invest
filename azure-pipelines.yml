@@ -4,7 +4,7 @@ trigger:
       - main
   paths:
     include:
-      - map2invest-web/*
+      - map2invest-mobile/*
 
 pool:
   name: 'Map2Invest-Local-Agents'
@@ -12,7 +12,7 @@ pool:
     - nodejs
 
 variables:
-  projectDirectory: '$(System.DefaultWorkingDirectory)/map2invest-web'
+  projectDirectory: '$(System.DefaultWorkingDirectory)/map2invest-mobile'
 
 stages:
   - stage: Build
@@ -45,23 +45,29 @@ stages:
               npm test
             displayName: 'Run Tests'
 
-          # Build the application
+          # Build Android app (JavaScript bundle only)
           - script: |
               cd $(projectDirectory)
-              npm run build
-            displayName: 'Build Application'
+              npx react-native bundle --platform android --dev false --entry-file index.js --bundle-output android-bundle.js
+            displayName: 'Build Android Bundle'
 
-          # Copy build files to staging
+          # Build iOS app (JavaScript bundle only)
+          - script: |
+              cd $(projectDirectory)
+              npx react-native bundle --platform ios --dev false --entry-file index.js --bundle-output ios-bundle.js
+            displayName: 'Build iOS Bundle'
+
+          # Copy bundles to artifacts
           - task: CopyFiles@2
             inputs:
-              sourceFolder: '$(projectDirectory)/.next'
-              contents: '**/*'
+              sourceFolder: '$(projectDirectory)'
+              contents: '*-bundle.js'
               targetFolder: '$(Build.ArtifactStagingDirectory)'
-            displayName: 'Copy Build Output'
+            displayName: 'Copy JavaScript Bundles'
 
           # Publish the artifacts
           - task: PublishBuildArtifacts@1
             inputs:
               pathToPublish: '$(Build.ArtifactStagingDirectory)'
-              artifactName: 'web-frontend'
+              artifactName: 'mobile-bundles'
             displayName: 'Publish Build Artifacts'
