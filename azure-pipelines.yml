@@ -10,7 +10,6 @@ pool:
   name: 'Map2Invest-Local-Agents'
   demands:
     - java
-    - maven
 
 variables:
   buildConfiguration: 'Release'
@@ -25,13 +24,33 @@ stages:
       - job: BuildAndTest
         displayName: Build and Run Tests
         steps:
-          # Setup Java environment
-          - task: JavaToolInstaller@0
+          # Install Java 21 (LTS)
+          - script: |
+              sudo apt update
+              sudo apt install -y openjdk-21-jdk
+              echo "##vso[task.setvariable variable=JAVA_HOME]/usr/lib/jvm/java-21-openjdk-amd64"
+            displayName: 'Install JDK 21 (LTS)'
+            condition: eq(variables['Agent.OS'], 'Linux')
+
+          # For Windows agents (alternative)
+          - powershell: |
+              choco install openjdk21 -y
+              $javaHome = "C:\Program Files\Eclipse Adoptium\jdk-21.0.x-hotspot"
+              Write-Host "##vso[task.setvariable variable=JAVA_HOME]$javaHome"
+            displayName: 'Install JDK 21 on Windows'
+            condition: eq(variables['Agent.OS'], 'Windows_NT')
+
+          # Verify Java installation
+          - script: |
+              java -version
+              echo "JAVA_HOME: $JAVA_HOME"
+            displayName: 'Verify Java Installation'
+
+          # Setup Maven environment
+          - task: MavenAuthenticate@0
+            displayName: 'Maven Authenticate'
             inputs:
-              versionSpec: '17'
-              jdkArchitectureOption: 'x64'
-              jdkSourceOption: 'PreInstalled'
-            displayName: 'Setup JDK 17'
+              artifactsFeeds: ''
 
           # Cache Maven dependencies
           - task: Cache@2
@@ -42,57 +61,18 @@ stages:
                 maven | "$(Agent.OS)"
               path: $(MAVEN_CACHE_FOLDER)
 
-          # Compile the project
+          # Combined build and test command (more efficient)
           - task: Maven@3
-            displayName: 'Compile Project'
+            displayName: 'Build, Test and Package'
             inputs:
               mavenPomFile: '$(projectDirectory)/pom.xml'
-              goals: 'clean compile'
-              options: '-B -Dmaven.test.skip=true $(MAVEN_OPTS)'
-              javaHomeOption: 'JDKVersion'
+              goals: 'clean verify'
+              options: '-B $(MAVEN_OPTS) -Dspring.profiles.active=test'
+              javaHomeOption: 'Path'
+              jdkDirectory: '$(JAVA_HOME)'
               mavenVersionOption: 'Default'
-              mavenOptions: '$(MAVEN_OPTS)'
-              publishJUnitResults: false
-
-          # Run unit tests
-          - task: Maven@3
-            displayName: 'Run Unit Tests'
-            inputs:
-              mavenPomFile: '$(projectDirectory)/pom.xml'
-              goals: 'test'
-              options: '-B -Dtest=**/*ServiceTest.java,**/*ControllerTest.java $(MAVEN_OPTS)'
-              javaHomeOption: 'JDKVersion'
-              mavenVersionOption: 'Default'
-              mavenOptions: '$(MAVEN_OPTS)'
               publishJUnitResults: true
               testResultsFiles: '**/surefire-reports/TEST-*.xml'
-              testRunTitle: 'Unit Tests'
-
-          # Run integration tests
-          - task: Maven@3
-            displayName: 'Run Integration Tests'
-            inputs:
-              mavenPomFile: '$(projectDirectory)/pom.xml'
-              goals: 'verify'
-              options: '-B -Dtest=**/*IntegrationTest.java $(MAVEN_OPTS) -DargLine="-Dspring.profiles.active=test"'
-              javaHomeOption: 'JDKVersion'
-              mavenVersionOption: 'Default'
-              mavenOptions: '$(MAVEN_OPTS)'
-              publishJUnitResults: true
-              testResultsFiles: '**/surefire-reports/TEST-*.xml'
-              testRunTitle: 'Integration Tests'
-
-          # Package the application
-          - task: Maven@3
-            displayName: 'Package Application'
-            inputs:
-              mavenPomFile: '$(projectDirectory)/pom.xml'
-              goals: 'package'
-              options: '-B -DskipTests $(MAVEN_OPTS)'
-              javaHomeOption: 'JDKVersion'
-              mavenVersionOption: 'Default'
-              mavenOptions: '$(MAVEN_OPTS)'
-              publishJUnitResults: false
 
           # Generate code coverage report
           - task: Maven@3
@@ -101,9 +81,9 @@ stages:
               mavenPomFile: '$(projectDirectory)/pom.xml'
               goals: 'jacoco:report'
               options: '-B $(MAVEN_OPTS)'
-              javaHomeOption: 'JDKVersion'
+              javaHomeOption: 'Path'
+              jdkDirectory: '$(JAVA_HOME)'
               mavenVersionOption: 'Default'
-              mavenOptions: '$(MAVEN_OPTS)'
               publishJUnitResults: false
 
           # Publish code coverage results
