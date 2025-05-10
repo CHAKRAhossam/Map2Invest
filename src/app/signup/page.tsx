@@ -3,7 +3,7 @@
 import { useState } from 'react';
 import { FaUser, FaEnvelope, FaLock } from 'react-icons/fa';
 import { useRouter } from 'next/navigation';
-import { registerUser } from '../../services/userService'; // Import the updated service
+import { registerUser } from '@/services/userService'; // Import the service
 
 export default function SignupPage() {
   const [formData, setFormData] = useState({
@@ -54,24 +54,35 @@ export default function SignupPage() {
         role: role.toUpperCase() // Convert to uppercase if backend expects it that way
       };
       
+      console.log('Registering user with data:', userData);
+      
       // Call the registration endpoint
       const response = await registerUser(userData);
+      console.log('Registration response:', response);
+
+      // Store the user ID in localStorage
+      if (response && response.id) {
+        localStorage.setItem('userId', response.id);
+        console.log('User ID stored in localStorage:', response.id);
+      } else {
+        console.error('No user ID received from the server');
+      }
       
       // Handle successful registration
       console.log('User registered successfully:', response);
       
       // Redirect to the appropriate page based on role
-      router.push(`/signup/${role}`);
+      const redirectPath = `/signup/${role.toLowerCase()}`;
+      console.log('Redirecting to:', redirectPath);
+      router.push(redirectPath);
+      
     } catch (error) {
       // Handle registration errors
       console.error('Registration error:', error);
       
       // Check if we have a specific error message from the backend
-      if (error.response && error.response.data) {
-        setError(error.response.data.message || 'Registration failed. Please try again.');
-      } else {
-        setError('Registration failed. Please check your connection and try again.');
-      }
+      const errorMessage = error.response?.data?.message || 'Registration failed. Please try again.';
+      setError(errorMessage);
       
       // Close the popup to show the error
       setShowPopup(false);
@@ -154,14 +165,14 @@ export default function SignupPage() {
               Before you jump in, choose your status.
             </h2>
             <button
-              onClick={() => handleRoleSelect('ENTREPRISE')}
+              onClick={() => handleRoleSelect('entreprise')}
               className="bg-blue-900 text-white w-full py-2 rounded-md mb-3"
               disabled={loading}
             >
-              {loading ? 'Processing...' : 'Compagn'}
+              {loading ? 'Processing...' : 'Company'}
             </button>
             <button
-              onClick={() => handleRoleSelect('INVESTISSEUR')}
+              onClick={() => handleRoleSelect('investisseur')}
               className="bg-blue-900 text-white w-full py-2 rounded-md"
               disabled={loading}
             >
