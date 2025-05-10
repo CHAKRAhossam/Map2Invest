@@ -1,0 +1,133 @@
+trigger:
+  branches:
+    include:
+      - main
+  paths:
+    include:
+      - map2invest-backend/*
+
+pool:
+  name: 'Map2Invest-Local-Agents'
+  demands:
+    - java
+    - maven
+
+variables:
+  buildConfiguration: 'Release'
+  projectDirectory: '$(System.DefaultWorkingDirectory)/map2invest-backend'
+  MAVEN_CACHE_FOLDER: $(Pipeline.Workspace)/.m2/repository
+  MAVEN_OPTS: '-Dmaven.repo.local=$(MAVEN_CACHE_FOLDER)'
+
+stages:
+  - stage: Build
+    displayName: Build and Test
+    jobs:
+      - job: BuildAndTest
+        displayName: Build and Run Tests
+        steps:
+          # Setup Java environment
+          - task: JavaToolInstaller@0
+            inputs:
+              versionSpec: '17'
+              jdkArchitectureOption: 'x64'
+              jdkSourceOption: 'PreInstalled'
+            displayName: 'Setup JDK 17'
+
+          # Cache Maven dependencies
+          - task: Cache@2
+            displayName: Cache Maven packages
+            inputs:
+              key: 'maven | "$(Agent.OS)" | $(projectDirectory)/pom.xml'
+              restoreKeys: |
+                maven | "$(Agent.OS)"
+              path: $(MAVEN_CACHE_FOLDER)
+
+          # Compile the project
+          - task: Maven@3
+            displayName: 'Compile Project'
+            inputs:
+              mavenPomFile: '$(projectDirectory)/pom.xml'
+              goals: 'clean compile'
+              options: '-B -Dmaven.test.skip=true $(MAVEN_OPTS)'
+              javaHomeOption: 'JDKVersion'
+              mavenVersionOption: 'Default'
+              mavenOptions: '$(MAVEN_OPTS)'
+              publishJUnitResults: false
+
+          # Run unit tests
+          - task: Maven@3
+            displayName: 'Run Unit Tests'
+            inputs:
+              mavenPomFile: '$(projectDirectory)/pom.xml'
+              goals: 'test'
+              options: '-B -Dtest=**/*ServiceTest.java,**/*ControllerTest.java $(MAVEN_OPTS)'
+              javaHomeOption: 'JDKVersion'
+              mavenVersionOption: 'Default'
+              mavenOptions: '$(MAVEN_OPTS)'
+              publishJUnitResults: true
+              testResultsFiles: '**/surefire-reports/TEST-*.xml'
+              testRunTitle: 'Unit Tests'
+
+          # Run integration tests
+          - task: Maven@3
+            displayName: 'Run Integration Tests'
+            inputs:
+              mavenPomFile: '$(projectDirectory)/pom.xml'
+              goals: 'verify'
+              options: '-B -Dtest=**/*IntegrationTest.java $(MAVEN_OPTS) -DargLine="-Dspring.profiles.active=test"'
+              javaHomeOption: 'JDKVersion'
+              mavenVersionOption: 'Default'
+              mavenOptions: '$(MAVEN_OPTS)'
+              publishJUnitResults: true
+              testResultsFiles: '**/surefire-reports/TEST-*.xml'
+              testRunTitle: 'Integration Tests'
+
+          # Package the application
+          - task: Maven@3
+            displayName: 'Package Application'
+            inputs:
+              mavenPomFile: '$(projectDirectory)/pom.xml'
+              goals: 'package'
+              options: '-B -DskipTests $(MAVEN_OPTS)'
+              javaHomeOption: 'JDKVersion'
+              mavenVersionOption: 'Default'
+              mavenOptions: '$(MAVEN_OPTS)'
+              publishJUnitResults: false
+
+          # Generate code coverage report
+          - task: Maven@3
+            displayName: 'Generate Code Coverage Report'
+            inputs:
+              mavenPomFile: '$(projectDirectory)/pom.xml'
+              goals: 'jacoco:report'
+              options: '-B $(MAVEN_OPTS)'
+              javaHomeOption: 'JDKVersion'
+              mavenVersionOption: 'Default'
+              mavenOptions: '$(MAVEN_OPTS)'
+              publishJUnitResults: false
+
+          # Publish code coverage results
+          - task: PublishCodeCoverageResults@1
+            displayName: 'Publish Code Coverage Report'
+            inputs:
+              codeCoverageTool: 'JaCoCo'
+              summaryFileLocation: '$(projectDirectory)/target/site/jacoco/jacoco.xml'
+              reportDirectory: '$(projectDirectory)/target/site/jacoco'
+
+          # Create artifact: JAR file
+          - task: CopyFiles@2
+            displayName: 'Copy JAR files to staging directory'
+            inputs:
+              SourceFolder: '$(projectDirectory)/target'
+              Contents: '*.jar'
+              TargetFolder: '$(Build.ArtifactStagingDirectory)'
+            condition: succeededOrFailed()
+
+          # Publish the artifacts
+          - task: PublishBuildArtifacts@1
+            displayName: 'Publish Build Artifacts'
+            inputs:
+              PathtoPublish: '$(Build.ArtifactStagingDirectory)'
+              ArtifactName: 'backend-artifacts'
+              publishLocation: 'Container'
+            condition: succeededOrFailed()
