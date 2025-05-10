@@ -35,10 +35,10 @@ const LoginScreen = ({ navigation }) => {
       if (userData.role) {
         switch(userData.role) {
           case 'INVESTISSEUR':
-            navigation.navigate('InvestisseurDashboard');
+            navigation.navigate('InvestorDashboard');
             break;
           case 'ENTREPRISE':
-            navigation.navigate('EntrepriseDashboard');
+            navigation.navigate('CompanyDashboard');
             break;
           default:
             navigation.navigate('Home');

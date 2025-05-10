@@ -2,9 +2,14 @@ import React, { useState } from 'react';
 import { View, Text, TouchableOpacity, StyleSheet, Image, Alert, ActivityIndicator } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { registerUser } from '../../services/userService';
+import { useRoute } from '@react-navigation/native'; // Add this import
 
 const RoleChoiceScreen = ({ navigation }) => {
   const [isLoading, setIsLoading] = useState(false);
+  const route = useRoute(); // Initialize the route object
+
+  // Get the userId from route params if it exists
+  const { userId } = route.params || {};
 
   const handleSelectRole = async (role) => {
     setIsLoading(true);
@@ -35,6 +40,7 @@ const RoleChoiceScreen = ({ navigation }) => {
       const result = await registerUser(completeUserData);
 
       console.log('Registration successful:', result);
+      const registeredUserId = result.id || userId; // Use the ID from result or route params
 
       // Store user token or ID if returned from the backend
       if (result.token) {
@@ -43,6 +49,8 @@ const RoleChoiceScreen = ({ navigation }) => {
 
       if (result.userId) {
         await AsyncStorage.setItem('userId', result.userId.toString());
+      } else if (registeredUserId) {
+        await AsyncStorage.setItem('userId', registeredUserId.toString());
       }
 
       // Clear the stored pending user data as it's no longer needed
@@ -57,11 +65,10 @@ const RoleChoiceScreen = ({ navigation }) => {
           onPress: () => {
             // Determine which form to navigate to based on role
             if (role === 'ENTREPRISE') {
-              navigation.navigate('CompanyForm');
+              navigation.navigate('CompanyForm', { userId: registeredUserId });
             } else {
-              navigation.navigate('InvestorForm');
+              navigation.navigate('InvestorForm', { userId: registeredUserId });
             }
-            
           }
         }]
       );
