@@ -14,7 +14,7 @@ pool:
 
 variables:
   buildConfiguration: 'Release'
-  projectDirectory: '$(System.DefaultWorkingDirectory)/map2invest-backend'
+  projectDirectory: 'C:\Map2Invest\map2invest-backend'
   MAVEN_CACHE_FOLDER: $(Pipeline.Workspace)/.m2/repository
   MAVEN_OPTS: '-Dmaven.repo.local=$(MAVEN_CACHE_FOLDER)'
   JAVA_HOME: 'C:\Program Files\Java\jdk-24'
