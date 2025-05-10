@@ -14,7 +14,7 @@ pool:
 
 variables:
   buildConfiguration: 'Release'
-  projectDirectory: '$(Build.SourcesDirectory)/map2invest-backend'
+  projectDirectory: '$(System.DefaultWorkingDirectory)/map2invest-backend'
   MAVEN_CACHE_FOLDER: $(Pipeline.Workspace)/.m2/repository
   MAVEN_OPTS: '-Dmaven.repo.local=$(MAVEN_CACHE_FOLDER)'
   JAVA_HOME: 'C:\Program Files\Java\jdk-24'
@@ -27,19 +27,7 @@ stages:
       - job: BuildAndTest
         displayName: Build and Run Tests
         steps:
-          # Verify source directory structure
-          - powershell: |
-              Write-Host "Checking repository structure..."
-              $sourcePath = "$(Build.SourcesDirectory)"
-              Write-Host "Root source directory: $sourcePath"
-              Get-ChildItem -Path $sourcePath -Recurse | Select-Object FullName | Write-Host
-              if (-not (Test-Path "$sourcePath/map2invest-backend/pom.xml")) {
-                  Write-Host "##vso[task.logissue type=error]Project directory structure is invalid"
-                  Write-Host "##vso[task.complete result=Failed]"
-              }
-            displayName: 'Verify Repository Structure'
-
-          # Set environment path properly
+          # First, properly set the PATH without circular reference
           - powershell: |
               $newPath = "$env:JAVA_HOME\bin;$env:MAVEN_HOME\bin;$env:PATH"
               Write-Host "##vso[task.setvariable variable=PATH]$newPath"
@@ -48,16 +36,12 @@ stages:
 
           # Verify environment
           - script: |
-              echo "=== Environment Verification ==="
               echo "Java Version:"
               java -version
               echo "Maven Version:"
               mvn -version
               echo "JAVA_HOME: $JAVA_HOME"
               echo "MAVEN_HOME: $MAVEN_HOME"
-              echo "Project Directory: $(projectDirectory)"
-              echo "Contents of project directory:"
-              ls -la $(projectDirectory)
             displayName: 'Verify Environment'
 
           # Setup Maven environment
@@ -66,43 +50,34 @@ stages:
             inputs:
               artifactsFeeds: ''
 
-          # Cache Maven dependencies with improved key
+          # Cache Maven dependencies
           - task: Cache@2
             displayName: Cache Maven packages
             inputs:
-              key: 'maven | "$(Agent.OS)" | pom.xml'
+              key: 'maven | "$(Agent.OS)" | $(projectDirectory)/pom.xml'
               restoreKeys: |
                 maven | "$(Agent.OS)"
               path: $(MAVEN_CACHE_FOLDER)
-            condition: and(succeeded(), exists('$(projectDirectory)/pom.xml'))
 
-          # Build and test with directory navigation
+          # Build and test
           - script: |
-              cd $(projectDirectory)
-              echo "Current directory: $(pwd)"
-              echo "Building with Maven..."
               mvn clean verify -B $(MAVEN_OPTS) -Dspring.profiles.active=test
             displayName: 'Build and Test'
             env:
               JAVA_HOME: $(JAVA_HOME)
               MAVEN_HOME: $(MAVEN_HOME)
-            condition: exists('$(projectDirectory)/pom.xml')
 
           # Generate code coverage report
           - script: |
-              cd $(projectDirectory)
               mvn jacoco:report -B $(MAVEN_OPTS)
             displayName: 'Generate Code Coverage Report'
-            condition: succeeded()
 
           # Publish test results
           - task: PublishTestResults@2
             displayName: 'Publish Test Results'
             inputs:
-              testResultsFiles: '$(projectDirectory)/target/surefire-reports/TEST-*.xml'
+              testResultsFiles: '**/surefire-reports/TEST-*.xml'
               testRunTitle: 'Test Results'
-              mergeTestResults: true
-              failTaskOnFailedTests: false
             condition: succeededOrFailed()
 
           # Publish code coverage results
@@ -112,19 +87,15 @@ stages:
               codeCoverageTool: 'JaCoCo'
               summaryFileLocation: '$(projectDirectory)/target/site/jacoco/jacoco.xml'
               reportDirectory: '$(projectDirectory)/target/site/jacoco'
-              additionalCodeCoverageFiles: '$(projectDirectory)/target/site/jacoco/*'
-            condition: succeededOrFailed()
 
-          # Publish artifacts with improved error handling
+          # Publish artifacts
           - task: CopyFiles@2
             displayName: 'Copy JAR files'
             inputs:
               SourceFolder: '$(projectDirectory)/target'
               Contents: '*.jar'
               TargetFolder: '$(Build.ArtifactStagingDirectory)'
-              CleanTargetFolder: false
-              OverWrite: true
-            condition: and(succeededOrFailed(), exists('$(projectDirectory)/target/*.jar'))
+            condition: succeededOrFailed()
 
           - task: PublishBuildArtifacts@1
             displayName: 'Publish Artifacts'
@@ -132,4 +103,4 @@ stages:
               PathtoPublish: '$(Build.ArtifactStagingDirectory)'
               ArtifactName: 'backend-artifacts'
               publishLocation: 'Container'
-            condition: and(succeededOrFailed(), exists('$(Build.ArtifactStagingDirectory)/*.jar'))
+            condition: succeededOrFailed()
