@@ -1,8 +1,8 @@
 package com.map2invest.map2invest_backend.controller;
 
-import com.map2invest.map2invest_backend.dto.CreateInvestisseurDTO;
-import com.map2invest.map2invest_backend.dto.InvestisseurDTO;
-import com.map2invest.map2invest_backend.dto.UpdateInvestisseurDTO;
+import com.map2invest.map2invest_backend.dto.investisseur.CreateInvestisseurDTO;
+import com.map2invest.map2invest_backend.dto.investisseur.InvestisseurDTO;
+import com.map2invest.map2invest_backend.dto.investisseur.UpdateInvestisseurDTO;
 import com.map2invest.map2invest_backend.exception.ResourceNotFoundException;
 import com.map2invest.map2invest_backend.service.InvestisseurService;
 import org.springframework.beans.factory.annotation.Autowired;

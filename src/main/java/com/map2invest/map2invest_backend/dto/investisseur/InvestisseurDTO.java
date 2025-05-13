@@ -1,5 +1,6 @@
-package com.map2invest.map2invest_backend.dto;
+package com.map2invest.map2invest_backend.dto.investisseur;
 
+import com.map2invest.map2invest_backend.dto.user.UserDTO;
 import com.map2invest.map2invest_backend.model.Investisseur;
 
 public class InvestisseurDTO {

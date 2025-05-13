@@ -1,8 +1,8 @@
 package com.map2invest.map2invest_backend.service;
 
-import com.map2invest.map2invest_backend.dto.CreateUserDTO;
-import com.map2invest.map2invest_backend.dto.UpdateUserDTO;
-import com.map2invest.map2invest_backend.dto.UserDTO;
+import com.map2invest.map2invest_backend.dto.user.CreateUserDTO;
+import com.map2invest.map2invest_backend.dto.user.UpdateUserDTO;
+import com.map2invest.map2invest_backend.dto.user.UserDTO;
 import com.map2invest.map2invest_backend.model.User;
 import com.map2invest.map2invest_backend.repository.UserRepository;
 import org.springframework.beans.factory.annotation.Autowired;

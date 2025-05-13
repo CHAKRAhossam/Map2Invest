@@ -1,4 +1,4 @@
-package com.map2invest.map2invest_backend.dto;
+package com.map2invest.map2invest_backend.dto.user;
 
 public class LoginRequestDTO {
     private String email;

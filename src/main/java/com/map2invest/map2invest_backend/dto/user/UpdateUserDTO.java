@@ -1,25 +1,21 @@
-package com.map2invest.map2invest_backend.dto;
+package com.map2invest.map2invest_backend.dto.user;
 
-import com.map2invest.map2invest_backend.model.Role;
-
-public class CreateUserDTO {
+public class UpdateUserDTO {
     private String firstName;
     private String lastName;
     private String email;
     private String password;
-    private Role role;
 
     // Default constructor
-    public CreateUserDTO() {
+    public UpdateUserDTO() {
     }
 
     // Constructor with fields
-    public CreateUserDTO(String firstName, String lastName, String email, String password, Role role) {
+    public UpdateUserDTO(String firstName, String lastName, String email, String password) {
         this.firstName = firstName;
         this.lastName = lastName;
         this.email = email;
         this.password = password;
-        this.role = role;
     }
 
     // Getters and Setters
@@ -53,13 +49,5 @@ public class CreateUserDTO {
 
     public void setPassword(String password) {
         this.password = password;
-    }
-
-    public Role getRole() {
-        return role;
-    }
-
-    public void setRole(Role role) {
-        this.role = role;
     }
 }

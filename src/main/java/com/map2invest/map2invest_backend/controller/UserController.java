@@ -1,9 +1,9 @@
 package com.map2invest.map2invest_backend.controller;
 
-import com.map2invest.map2invest_backend.dto.CreateUserDTO;
-import com.map2invest.map2invest_backend.dto.LoginRequestDTO;
-import com.map2invest.map2invest_backend.dto.UpdateUserDTO;
-import com.map2invest.map2invest_backend.dto.UserDTO;
+import com.map2invest.map2invest_backend.dto.user.CreateUserDTO;
+import com.map2invest.map2invest_backend.dto.user.LoginRequestDTO;
+import com.map2invest.map2invest_backend.dto.user.UpdateUserDTO;
+import com.map2invest.map2invest_backend.dto.user.UserDTO;
 import com.map2invest.map2invest_backend.service.UserService;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpStatus;
@@ -31,7 +31,7 @@ public class UserController {
         }
     }
 
-// Login endpoint
+    // Login endpoint
     @PostMapping("/login")
     public ResponseEntity<UserDTO> loginUser(@RequestBody LoginRequestDTO loginRequest) {
         Optional<UserDTO> loggedUser = userService.authenticate(loginRequest.getEmail(), loginRequest.getPassword());
@@ -76,4 +76,6 @@ public class UserController {
             return new ResponseEntity<>(HttpStatus.NOT_FOUND);
         }
     }
+
+
 }

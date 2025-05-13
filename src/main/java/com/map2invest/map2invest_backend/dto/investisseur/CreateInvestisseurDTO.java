@@ -1,6 +1,7 @@
-package com.map2invest.map2invest_backend.dto;
+package com.map2invest.map2invest_backend.dto.investisseur;
 
-public class UpdateInvestisseurDTO {
+public class CreateInvestisseurDTO {
+    private Long userId;// Reference to EXISTING user
     private String name;
     private String phoneNumber;
     private Double longitude;
@@ -11,10 +12,18 @@ public class UpdateInvestisseurDTO {
     private String profilePicPath;
 
     // Default constructor
-    public UpdateInvestisseurDTO() {
+    public CreateInvestisseurDTO() {
     }
 
     // Getters and Setters
+
+    public Long getUserId() {
+        return userId;
+    }
+    public void setUserId(Long userId) {
+        this.userId = userId;
+    }
+
     public String getName() {
         return name;
     }
