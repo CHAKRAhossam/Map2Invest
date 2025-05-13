@@ -2,7 +2,7 @@ package com.map2invest.map2invest_backend.unit.controller;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.map2invest.map2invest_backend.controller.UserController;
-import com.map2invest.map2invest_backend.dto.*;
+import com.map2invest.map2invest_backend.dto.user.*;
 import com.map2invest.map2invest_backend.model.Role;
 import com.map2invest.map2invest_backend.service.UserService;
 import org.junit.jupiter.api.BeforeEach;

@@ -2,10 +2,7 @@ package com.map2invest.map2invest_backend.integration;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.map2invest.map2invest_backend.Map2investBackendApplication;
-import com.map2invest.map2invest_backend.dto.CreateUserDTO;
-import com.map2invest.map2invest_backend.dto.LoginRequestDTO;
-import com.map2invest.map2invest_backend.dto.UpdateUserDTO;
-import com.map2invest.map2invest_backend.dto.UserDTO;
+import com.map2invest.map2invest_backend.dto.user.*;
 import com.map2invest.map2invest_backend.model.Role;
 import com.map2invest.map2invest_backend.model.User;
 import com.map2invest.map2invest_backend.repository.UserRepository;
