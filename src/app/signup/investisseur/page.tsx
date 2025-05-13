@@ -283,7 +283,7 @@ export default function InvestorSignupPage() {
       console.log('Investor created successfully:', response);
       
       // Redirect to dashboard or success page
-      router.push('/dashboard');
+      router.push('/investorspace');
     } catch (error: any) {
       console.error('Error creating investor:', error);
       setError(error.response?.data?.message || error.message || 'Failed to create investor profile');
