@@ -1,9 +1,12 @@
 'use client';
 
 import { useState } from 'react';
-import { FaUser, FaEnvelope, FaLock } from 'react-icons/fa';
+import { FaUser, FaEnvelope, FaLock, FaGithub } from 'react-icons/fa';
+import { BsFacebook } from 'react-icons/bs';
+import { FcGoogle } from 'react-icons/fc';
 import { useRouter } from 'next/navigation';
-import { registerUser } from '@/services/userService'; // Import the service
+import { registerUser } from '@/services/userService';
+import Link from 'next/link';
 
 export default function SignupPage() {
   const [formData, setFormData] = useState({
@@ -15,6 +18,7 @@ export default function SignupPage() {
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
   const [showPopup, setShowPopup] = useState(false);
+  const [socialLoading, setSocialLoading] = useState('');
   const router = useRouter();
 
   const handleChange = (e) => {
@@ -51,7 +55,7 @@ export default function SignupPage() {
         lastName: formData.lastName,
         email: formData.email,
         password: formData.password,
-        role: role.toUpperCase() // Convert to uppercase if backend expects it that way
+        role: role.toUpperCase()
       };
       
       console.log('Registering user with data:', userData);
@@ -91,17 +95,47 @@ export default function SignupPage() {
     }
   };
 
+  const handleSocialLogin = async (provider) => {
+    try {
+      setSocialLoading(provider);
+      console.log(`Logging in with ${provider}...`);
+      
+      // Here you would implement the actual social login logic
+      // This is a placeholder for the actual implementation
+      
+      // Simulate a delay for demonstration purposes
+      await new Promise(resolve => setTimeout(resolve, 1500));
+      
+      // After successful authentication, you would typically:
+      // 1. Show the role selection popup or directly assign a default role
+      setShowPopup(true);
+      
+    } catch (error) {
+      console.error(`${provider} login error:`, error);
+      setError(`Failed to login with ${provider}. Please try again.`);
+    } finally {
+      setSocialLoading('');
+    }
+  };
+
   return (
     <div
-      className="min-h-screen bg-cover bg-center flex items-center justify-center"
-      style={{ backgroundImage: "url('/assets/assets/image2.png')" }}
+      className="min-h-screen flex flex-col justify-center items-center bg-cover bg-center px-4"
+      style={{  backgroundImage: "url('/assets/assets/image2.png')",
+                backgroundPosition: 'center',
+                backgroundSize: 'cover'
+            }}
     >
-      <div className="bg-white/80 p-6 rounded-xl w-full max-w-md shadow-lg backdrop-blur-md">
-        <h2 className="text-2xl font-bold text-blue-900 text-center mb-6">Sign up an account</h2>
-        {error && <p className="text-red-500 text-sm text-center mb-4">{error}</p>}
+      <div className="bg-white bg-opacity-90 backdrop-blur-md p-8 rounded-xl w-full max-w-md shadow-xl">
+        <h2 className="text-3xl font-bold text-blue-900 text-center mb-6">Create Account</h2>
+        {error && (
+          <div className="bg-red-50 border border-red-200 text-red-600 px-4 py-2 rounded-md text-sm mb-4">
+            {error}
+          </div>
+        )}
 
         <form onSubmit={handleSubmit} className="space-y-4">
-          <div className="flex items-center border border-gray-300 rounded-md px-3">
+          <div className="flex items-center border border-gray-300 rounded-lg px-3 overflow-hidden focus-within:ring-2 focus-within:ring-blue-500 focus-within:border-transparent transition-all">
             <FaUser className="text-gray-500 mr-2" />
             <input
               id="firstName"
@@ -109,10 +143,10 @@ export default function SignupPage() {
               placeholder="First name"
               value={formData.firstName}
               onChange={handleChange}
-              className="w-full py-2 focus:outline-none bg-transparent"
+              className="w-full py-3 focus:outline-none bg-transparent text-black"
             />
           </div>
-          <div className="flex items-center border border-gray-300 rounded-md px-3">
+          <div className="flex items-center border border-gray-300 rounded-lg px-3 overflow-hidden focus-within:ring-2 focus-within:ring-blue-500 focus-within:border-transparent transition-all">
             <FaUser className="text-gray-500 mr-2" />
             <input
               id="lastName"
@@ -120,10 +154,10 @@ export default function SignupPage() {
               placeholder="Last name"
               value={formData.lastName}
               onChange={handleChange}
-              className="w-full py-2 focus:outline-none bg-transparent"
+              className="w-full py-3 focus:outline-none bg-transparent text-black"
             />
           </div>
-          <div className="flex items-center border border-gray-300 rounded-md px-3">
+          <div className="flex items-center border border-gray-300 rounded-lg px-3 overflow-hidden focus-within:ring-2 focus-within:ring-blue-500 focus-within:border-transparent transition-all">
             <FaEnvelope className="text-gray-500 mr-2" />
             <input
               id="email"
@@ -131,10 +165,10 @@ export default function SignupPage() {
               placeholder="Email"
               value={formData.email}
               onChange={handleChange}
-              className="w-full py-2 focus:outline-none bg-transparent"
+              className="w-full py-3 focus:outline-none bg-transparent text-black"
             />
           </div>
-          <div className="flex items-center border border-gray-300 rounded-md px-3">
+          <div className="flex items-center border border-gray-300 rounded-lg px-3 overflow-hidden focus-within:ring-2 focus-within:ring-blue-500 focus-within:border-transparent transition-all">
             <FaLock className="text-gray-500 mr-2" />
             <input
               id="password"
@@ -142,42 +176,117 @@ export default function SignupPage() {
               placeholder="Password"
               value={formData.password}
               onChange={handleChange}
-              className="w-full py-2 focus:outline-none bg-transparent"
+              className="w-full py-3 focus:outline-none bg-transparent text-black"
             />
           </div>
 
           <div className="flex justify-center">
             <button
               type="submit"
-              className="bg-blue-900 text-white px-8 py-2 rounded-md hover:bg-blue-800 transition"
+              className="bg-blue-900 text-white px-8 py-3 rounded-lg hover:bg-blue-800 transition-all duration-300 w-full font-medium shadow-md hover:shadow-lg transform hover:-translate-y-0.5"
               disabled={loading}
             >
               {loading ? 'Processing...' : 'Sign Up'}
             </button>
           </div>
         </form>
+
+          {/* Social Login Section */}
+          <div className="mt-2 mb-4">
+            <p className="text-center text-gray-600 mb-3">Continue with</p>
+            <div className="flex justify-center space-x-8">
+              <button
+                onClick={() => handleSocialLogin('google')}
+                disabled={socialLoading !== ''}
+                className="flex items-center justify-center hover:opacity-80 transition-all duration-150"
+                aria-label="Continue with Google"
+              >
+                {socialLoading === 'google' ? (
+                  <svg className="animate-spin h-5 w-5 text-gray-600" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24">
+                    <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4"></circle>
+                    <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
+                  </svg>
+                ) : (
+                  <FcGoogle className="text-2xl" />
+                )}
+              </button>
+              
+              <button
+                onClick={() => handleSocialLogin('facebook')}
+                disabled={socialLoading !== ''}
+                className="flex items-center justify-center hover:opacity-80 transition-all duration-150"
+                aria-label="Continue with Facebook"
+              >
+                {socialLoading === 'facebook' ? (
+                  <svg className="animate-spin h-5 w-5 text-gray-600" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24">
+                    <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4"></circle>
+                    <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
+                  </svg>
+                ) : (
+                  <BsFacebook className="text-2xl text-blue-600" />
+                )}
+              </button>
+              
+              <button
+                onClick={() => handleSocialLogin('github')}
+                disabled={socialLoading !== ''}
+                className="flex items-center justify-center hover:opacity-80 transition-all duration-150"
+                aria-label="Continue with github"
+              >
+                {socialLoading === 'github' ? (
+                  <svg className="animate-spin h-5 w-5 text-gray-600" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24">
+                    <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4"></circle>
+                    <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
+                  </svg>
+                ) : (
+                  <FaGithub className="text-2xl text-black" />
+                )}
+              </button>
+            </div>
+          </div>
+
+        <div className="text-center text-gray-600 mt-4">
+          Already have an account?{' '}
+          <Link href="/login" className="text-blue-600 hover:underline font-medium">
+            Log in
+          </Link>
+        </div>
       </div>
 
       {showPopup && (
-        <div className="fixed inset-0 bg-black/40 flex items-center justify-center z-50">
-          <div className="bg-[#dbe1ed] p-6 rounded-xl w-[90%] max-w-sm text-center shadow-lg">
-            <h2 className="text-lg font-semibold text-blue-900 mb-4">
-              Before you jump in, choose your status.
+        <div className="fixed inset-0 bg-black/60 flex items-center justify-center z-50 animate-fadeIn">
+          <div className="bg-[#dbe1ed] p-8 rounded-xl w-[90%] max-w-sm text-center shadow-xl animate-scaleIn">
+            <h2 className="text-xl font-semibold text-blue-900 mb-6">
+              Before you jump in, choose your status
             </h2>
-            <button
-              onClick={() => handleRoleSelect('entreprise')}
-              className="bg-blue-900 text-white w-full py-2 rounded-md mb-3"
-              disabled={loading}
-            >
-              {loading ? 'Processing...' : 'Company'}
-            </button>
-            <button
-              onClick={() => handleRoleSelect('investisseur')}
-              className="bg-blue-900 text-white w-full py-2 rounded-md"
-              disabled={loading}
-            >
-              {loading ? 'Processing...' : 'Investor'}
-            </button>
+            <div className="space-y-4">
+              <button
+                onClick={() => handleRoleSelect('entreprise')}
+                className="bg-blue-900 text-white w-full py-3 rounded-lg hover:bg-blue-800 transition-all duration-300 font-medium flex items-center justify-center"
+                disabled={loading}
+              >
+                {loading ? (
+                  <svg className="animate-spin h-5 w-5 mr-2" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24">
+                    <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4"></circle>
+                    <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
+                  </svg>
+                ) : null}
+                <span>Company</span>
+              </button>
+              <button
+                onClick={() => handleRoleSelect('investisseur')}
+                className="bg-blue-900 text-white w-full py-3 rounded-lg hover:bg-blue-800 transition-all duration-300 font-medium flex items-center justify-center"
+                disabled={loading}
+              >
+                {loading ? (
+                  <svg className="animate-spin h-5 w-5 mr-2" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24">
+                    <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4"></circle>
+                    <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
+                  </svg>
+                ) : null}
+                <span>Investor</span>
+              </button>
+            </div>
           </div>
         </div>
       )}
