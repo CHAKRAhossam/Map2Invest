@@ -11,11 +11,11 @@ public class WebConfig implements WebMvcConfigurer {
     @Override
     public void addCorsMappings(CorsRegistry registry) {
         registry.addMapping("/**")
-                .allowedOrigins(
-                        "http://localhost:3000"    // Your PC IP for real mobile device access
-                ) // Replace with your Next.js frontend URL
+                .allowedOrigins("http://localhost:3000") // Your Next.js URL
                 .allowedMethods("GET", "POST", "PUT", "DELETE")
-                .allowedHeaders("*");
+                .allowedHeaders("*")
+                .exposedHeaders("X-Clerk-User-Id")
+                .allowCredentials(true);
     }
 }
 
