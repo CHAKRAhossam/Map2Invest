@@ -15,13 +15,25 @@ import {
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useFocusEffect } from '@react-navigation/native';
+import { useAuth } from '../../services/AuthContext';
+import { createDemande, STATUS } from '../../services/DemandeService';
+
 
 const CompanyOfferModal = ({ navigation, route }) => {
   // Safely destructure route.params with a fallback to an empty object
   const { offer, isEditing } = route?.params || {};
   const [description, setDescription] = useState('');
   const [isModified, setIsModified] = useState(false);
-  
+  const [isSubmitting, setIsSubmitting] = useState(false);
+
+  const { user } = useAuth();
+
+// Debug user auth state
+useEffect(() => {
+  console.log('Current user auth state:', user);
+}, [user]);
+
+
   // Set initial description if editing an existing offer
   useEffect(() => {
     if (offer && offer.description) {
@@ -70,8 +82,8 @@ const CompanyOfferModal = ({ navigation, route }) => {
           text: "Continue Editing",
           style: "cancel"
         },
-        { 
-          text: "Discard Changes", 
+        {
+          text: "Discard Changes",
           style: "destructive",
           onPress: () => navigation.goBack()
         }
@@ -87,47 +99,101 @@ const CompanyOfferModal = ({ navigation, route }) => {
     }
   };
 
-  const handleSubmit = () => {
-    if (description.trim()) {
-      const currentDate = new Date();
-      // Create updated offer object
-      const updatedOffer = {
-        ...(offer || { 
-          id: Math.floor(Math.random() * 1000), // Generate temporary ID for new offers
-          name: "New Investor",
-          status: "Pending",
-          date: currentDate.toLocaleString(),
-        }),
-        description,
-        date: currentDate.toLocaleString(),
-        lastUpdated: currentDate.toISOString(),
-      };
-      
-      // Log the data being submitted
-      console.log('Submitting offer with description:', description);
-      
-      // First go back to close the modal
-      navigation.goBack();
-      
-      // Then send data to the appropriate screen based on whether we're editing or creating
-      setTimeout(() => {
-        if (navigation.getParent()) {
-          if (isEditing) {
-            // Navigate to Offers with updated offer data for editing
-            navigation.getParent().navigate('Offers', { updatedOffer });
-          } else {
-            // Navigate to CompanyDashboard with new offer data for submission
-            navigation.getParent().navigate('CompanyDashboard', { updatedOffer });
-          }
-        }
-      }, 300);
-    }
-  };
+const handleSubmit = async () => {
+  if (!description.trim()) {
+    return;
+  }
+
+  // Log authentication state for debugging
+  console.log('Submit pressed - Auth state:', user);
+
+  // Check if user exists at all first
+  if (!user) {
+    Alert.alert(
+      "Authentication Error",
+      "User information is not available. Please log in and try again.",
+      [{ text: "OK" }]
+    );
+    return;
+  }
+
+  // Check specific user properties - log what's available
+  console.log('User properties available:', Object.keys(user));
+
+  // Try different possible ID field names
+  const userId = user.userId || user.id || user._id || user.user_id;
+
+  if (!userId) {
+    Alert.alert(
+      "User ID Error",
+      "User ID is not available. Please log out and log in again.",
+      [{ text: "OK" }]
+    );
+    return;
+  }
+
+  // Check if offer has investor details
+  if (!offer || !offer.investorDetails || !offer.investorDetails.id) {
+    Alert.alert(
+      "Error",
+      "Invalid investor information. Please try again.",
+      [{ text: "OK" }]
+    );
+    return;
+  }
+
+  setIsSubmitting(true);
+
+  try {
+    // Create demande data
+    const demandeData = {
+      expediteurId: userId, // Use the found user ID
+      destinataireId: offer.investorDetails.id, // Investor's ID from the offer
+      statut: STATUS.PENDING, // Using the enum from DemandeService
+      message: description,
+      dateEnvoi: new Date().toISOString(),
+    };
+
+    console.log('Creating demande with data:', demandeData);
+
+    // Create the demande
+    const createdDemande = await createDemande(demandeData);
+    console.log('Demande created successfully:', createdDemande);
+
+    // First go back to close the modal
+    navigation.goBack();
+
+    // Show success message or navigate as needed
+    setTimeout(() => {
+      if (navigation.getParent()) {
+        navigation.getParent().navigate('CompanyDashboard', {
+          showSuccess: true,
+          successMessage: 'Demande sent successfully!'
+        });
+      }
+    }, 300);
+  } catch (error) {
+    console.error('Error creating demande:', error);
+
+    // Show a more detailed error message if available
+    const errorMessage = error.response?.data?.message ||
+                         error.message ||
+                         'Failed to send demande. Please try again.';
+
+    Alert.alert(
+      "Error",
+      errorMessage,
+      [{ text: "OK" }]
+    );
+  } finally {
+    setIsSubmitting(false);
+  }
+};
 
   return (
     <SafeAreaView style={styles.container}>
       <StatusBar barStyle="light-content" backgroundColor="#1f3266" />
-      
+
       {/* Header */}
       <View style={styles.header}>
         <TouchableOpacity style={styles.backButton} onPress={handleClose}>
@@ -138,8 +204,8 @@ const CompanyOfferModal = ({ navigation, route }) => {
         </Text>
         <View style={styles.headerRight} />
       </View>
-      
-      <ScrollView 
+
+      <ScrollView
         style={styles.content}
         contentContainerStyle={styles.contentContainer}
         showsVerticalScrollIndicator={false}
@@ -158,29 +224,29 @@ const CompanyOfferModal = ({ navigation, route }) => {
                 )}
               </View>
             </View>
-              
+
             <View style={styles.divider} />
-            
+
             <View style={styles.offerInfo}>
               <View style={styles.infoRow}>
                 <Text style={styles.infoLabel}>Status:</Text>
                 <View style={[
                   styles.statusBadge,
-                  offer.status === 'Accepted' ? styles.badgeAccepted : 
-                  offer.status === 'Rejected' ? styles.badgeRejected : 
+                  offer.status === 'Accepted' ? styles.badgeAccepted :
+                  offer.status === 'Rejected' ? styles.badgeRejected :
                   styles.badgePending
                 ]}>
                   <Text style={[
                     styles.statusText,
-                    offer.status === 'Accepted' ? styles.statusAccepted : 
-                    offer.status === 'Rejected' ? styles.statusRejected : 
+                    offer.status === 'Accepted' ? styles.statusAccepted :
+                    offer.status === 'Rejected' ? styles.statusRejected :
                     styles.statusPending
                   ]}>
                     {offer.status || 'Pending'}
                   </Text>
                 </View>
               </View>
-              
+
               <View style={styles.infoRow}>
                 <Text style={styles.infoLabel}>Date:</Text>
                 <Text style={styles.infoValue}>{offer.date || 'N/A'}</Text>
@@ -202,6 +268,7 @@ const CompanyOfferModal = ({ navigation, route }) => {
             placeholderTextColor="#999"
             blurOnSubmit={true}
             onSubmitEditing={() => Keyboard.dismiss()}
+            editable={!isSubmitting}
           />
           {isModified && (
             <Text style={styles.modifiedIndicator}>
@@ -210,26 +277,27 @@ const CompanyOfferModal = ({ navigation, route }) => {
           )}
         </View>
       </ScrollView>
-      
+
       {/* Bottom Action Bar */}
       <View style={styles.actionBar}>
-        <TouchableOpacity 
-          style={styles.cancelButton} 
+        <TouchableOpacity
+          style={styles.cancelButton}
           onPress={handleClose}
+          disabled={isSubmitting}
         >
           <Text style={styles.cancelText}>Cancel</Text>
         </TouchableOpacity>
-        
-        <TouchableOpacity 
+
+        <TouchableOpacity
           style={[
             styles.submitButton,
-            !description.trim() || (!isModified && isEditing) ? styles.disabledButton : null
-          ]} 
+            !description.trim() || (!isModified && isEditing) || isSubmitting ? styles.disabledButton : null
+          ]}
           onPress={handleSubmit}
-          disabled={!description.trim() || (!isModified && isEditing)}
+          disabled={!description.trim() || (!isModified && isEditing) || isSubmitting}
         >
           <Text style={styles.submitText}>
-            {isEditing ? 'Update Offer' : 'Submit Offer'}
+            {isSubmitting ? 'Submitting...' : isEditing ? 'Update Offer' : 'Submit Offer'}
           </Text>
         </TouchableOpacity>
       </View>
