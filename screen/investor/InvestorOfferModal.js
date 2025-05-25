@@ -10,155 +10,215 @@ import {
   Keyboard,
   SafeAreaView,
   StatusBar,
+  Alert,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
+import { useAuth } from '../../services/AuthContext';
+import { createDemande } from '../../services/DemandeService';
+import { getEntrepriseById } from '../../services/EntrepriseService'; // Import the service for fetching company details
 
 const InvestorOfferModal = ({ navigation, route }) => {
   // Safely destructure route.params with a fallback to an empty object
   const { offer, isEditing } = route?.params || {};
-  const [description, setDescription] = useState('');
-  
-  // Set initial description if editing an existing offer
+  const entreprise = offer?.companyDetails || {};
+  const [message, setMessage] = useState('');
+  const [isSubmitting, setIsSubmitting] = useState(false);
+  const [completeEntreprise, setCompleteEntreprise] = useState(entreprise); // Store complete company data
+  const { user } = useAuth(); // Get the current logged-in user
+
+  // Fetch complete company data if needed when component mounts
   useEffect(() => {
-    if (offer && offer.description) {
-      setDescription(offer.description);
+    const fetchCompleteEntrepriseData = async () => {
+      if (entreprise && entreprise.id && (!entreprise.user || !entreprise.user.id)) {
+        try {
+          const fetchedEntreprise = await getEntrepriseById(entreprise.id);
+          if (fetchedEntreprise) {
+            setCompleteEntreprise(fetchedEntreprise);
+          }
+        } catch (error) {
+          console.error('Failed to fetch complete company data:', error);
+        }
+      }
+    };
+
+    fetchCompleteEntrepriseData();
+  }, [entreprise]);
+
+  // Set initial message if editing an existing offer
+  useEffect(() => {
+    if (entreprise && entreprise.description) {
+      setMessage(entreprise.description);
     } else {
-      setDescription('');
+      setMessage('');
     }
-  }, [offer]);
+  }, [entreprise]);
 
   const handleClose = () => {
     navigation.goBack();
   };
 
-  const handleSubmit = () => {
-    if (description.trim()) {
-      // Prepare the data to be passed back
-      const updatedOfferData = {
-        ...offer,
-        description,
-        date: new Date().toLocaleString(),
-        lastUpdated: new Date().toISOString(),
+  const handleSubmit = async () => {
+    if (!message.trim()) {
+      Alert.alert('Error', 'Please enter an investment proposal message');
+      return;
+    }
+
+    if (!user || !user.id) {
+      Alert.alert('Error', 'You must be logged in to submit an offer');
+      return;
+    }
+
+    // Use completeEntreprise which should have been fetched completely
+    const targetEntreprise = completeEntreprise || entreprise;
+
+    // Check for userId directly if user object is missing
+    const destinataireId = targetEntreprise?.user?.id || targetEntreprise?.userId;
+
+    if (!destinataireId) {
+      Alert.alert('Error', 'Could not determine the recipient of this proposal. Please try again later.');
+      console.error('Missing destination user ID:', targetEntreprise);
+      return;
+    }
+
+    try {
+      setIsSubmitting(true);
+
+      // Prepare the data to send to the backend
+      const demandeData = {
+        expediteurId: user.id,
+        destinataireId: destinataireId,
+        message: message.trim()
       };
-      
+
       // Log the data being submitted
-      console.log('Submitting offer with description:', description);
-      
+      console.log('Submitting demand with data:', demandeData);
+
+      // Send the demand to the backend
+      const result = await createDemande(demandeData);
+
       // First go back to close the modal
       navigation.goBack();
-      
+
       // Then dispatch an event to update the dashboard with the new data
-      // Using a timeout to ensure the navigation has completed
       setTimeout(() => {
         if (navigation.getParent()) {
           // Set params on the parent navigator to ensure data is passed correctly
-          navigation.getParent().setParams({ updatedOffer: updatedOfferData });
+          navigation.getParent().setParams({
+            newDemande: result,
+            success: true,
+            message: 'Your investment proposal has been sent successfully!'
+          });
         }
       }, 300);
+    } catch (error) {
+      console.error('Error submitting demand:', error);
+      Alert.alert(
+        'Error',
+        'Failed to submit your investment proposal. Please try again later.'
+      );
+    } finally {
+      setIsSubmitting(false);
     }
   };
+
+  // Use the most complete version of the company data
+  const displayEntreprise = completeEntreprise || entreprise || {};
 
   return (
     <SafeAreaView style={styles.container}>
       <StatusBar barStyle="dark-content" backgroundColor="#f6f9f6" />
-      
+
       {/* Header */}
       <View style={styles.header}>
         <TouchableOpacity style={styles.backButton} onPress={handleClose}>
           <Ionicons name="arrow-back" size={24} color="#34C759" />
         </TouchableOpacity>
         <Text style={styles.headerTitle}>
-          {isEditing ? 'Edit Investment Offer' : 'Create Investment Offer'}
+          {isEditing ? 'Edit Investment Proposal' : 'Submit Investment Proposal'}
         </Text>
         <View style={styles.headerRight} />
       </View>
-      
-      <ScrollView 
+
+      <ScrollView
         style={styles.content}
         contentContainerStyle={styles.contentContainer}
         showsVerticalScrollIndicator={false}
       >
         {/* Company Info Card */}
-        {offer && (
+        {displayEntreprise && (
           <View style={styles.companyCard}>
             <View style={styles.companyHeader}>
               <View style={styles.logoPlaceholder}>
-                <Text style={styles.logoText}>{offer.name?.charAt(0) || '?'}</Text>
+                <Text style={styles.logoText}>{displayEntreprise.name?.charAt(0) || '?'}</Text>
               </View>
               <View>
-                <Text style={styles.companyName}>{offer.name || 'Company'}</Text>
-                <Text style={styles.companySector}>{offer.companyDetails?.sector || ''}</Text>
+                <Text style={styles.companyName}>{displayEntreprise.name || 'Company'}</Text>
+                <Text style={styles.companySector}>
+                  {displayEntreprise.secteur || displayEntreprise.businessSector || ''}
+                </Text>
               </View>
             </View>
-              
+
             <View style={styles.divider} />
-            
+
+            {/* Display sender info (current user) */}
             <View style={styles.offerInfo}>
               <View style={styles.infoRow}>
-                <Text style={styles.infoLabel}>Status:</Text>
-                <View style={[
-                  styles.statusBadge,
-                  offer.status === 'Accepted' ? styles.badgeAccepted : 
-                  offer.status === 'Rejected' ? styles.badgeRejected : 
-                  styles.badgePending
-                ]}>
-                  <Text style={[
-                    styles.statusText,
-                    offer.status === 'Accepted' ? styles.statusAccepted : 
-                    offer.status === 'Rejected' ? styles.statusRejected : 
-                    styles.statusPending
-                  ]}>
-                    {offer.status || 'Pending'}
-                  </Text>
-                </View>
+                <Text style={styles.infoLabel}>From:</Text>
+                <Text style={styles.infoValue}>{user?.investisseur?.name || user?.username || 'You'}</Text>
               </View>
-              
+
+              <View style={styles.infoRow}>
+                <Text style={styles.infoLabel}>To:</Text>
+                <Text style={styles.infoValue}>{displayEntreprise?.name || 'Selected Company'}</Text>
+              </View>
+
               <View style={styles.infoRow}>
                 <Text style={styles.infoLabel}>Date:</Text>
-                <Text style={styles.infoValue}>{offer.date || 'N/A'}</Text>
+                <Text style={styles.infoValue}>{new Date().toLocaleDateString()}</Text>
               </View>
-              
-             
             </View>
           </View>
         )}
 
-        {/* Description Input */}
+        {/* Message Input */}
         <View style={styles.descriptionSection}>
           <Text style={styles.descriptionLabel}>Investment Proposal:</Text>
           <TextInput
             style={styles.descriptionInput}
             multiline={true}
             numberOfLines={10}
-            value={description}
-            onChangeText={setDescription}
+            value={message}
+            onChangeText={setMessage}
             placeholder="Enter your investment proposal details here..."
             placeholderTextColor="#999"
             blurOnSubmit={true}
             onSubmitEditing={() => Keyboard.dismiss()}
+            editable={!isSubmitting}
           />
         </View>
       </ScrollView>
-      
+
       {/* Bottom Action Bar */}
       <View style={styles.actionBar}>
-        <TouchableOpacity 
-          style={styles.cancelButton} 
+        <TouchableOpacity
+          style={styles.cancelButton}
           onPress={handleClose}
+          disabled={isSubmitting}
         >
           <Text style={styles.cancelText}>Cancel</Text>
         </TouchableOpacity>
-        
-        <TouchableOpacity 
+
+        <TouchableOpacity
           style={[
             styles.submitButton,
-            !description.trim() ? styles.disabledButton : null
-          ]} 
+            (!message.trim() || isSubmitting) ? styles.disabledButton : null
+          ]}
           onPress={handleSubmit}
-          disabled={!description.trim()}
+          disabled={!message.trim() || isSubmitting}
         >
           <Text style={styles.submitText}>
-            {isEditing ? 'Update Offer' : 'Submit Offer'}
+            {isSubmitting ? 'Sending...' : (isEditing ? 'Update Proposal' : 'Send Proposal')}
           </Text>
         </TouchableOpacity>
       </View>

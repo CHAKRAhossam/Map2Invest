@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import {
   View,
   Text,
@@ -18,22 +18,32 @@ import { Ionicons } from '@expo/vector-icons';
 import { useNavigation } from '@react-navigation/native';
 import { CommonActions } from '@react-navigation/native';
 import * as ImagePicker from 'expo-image-picker';
+import { useAuth } from '../../services/AuthContext';
+import { updateUser, deleteUser } from '../../services/userService';
+import { getInvestisseurById, updateInvestisseur, createInvestisseur } from '../../services/InvestisseurService';
 
 const InvestorProfileScreen = () => {
   const navigation = useNavigation();
+  const { user, logout } = useAuth();
+
+  // State for profile data
   const [investorData, setInvestorData] = useState({
-    firstName: 'Jane',
-    lastName: 'Smith',
-    email: 'jane.smith@example.com',
-    password: '••••••••',
-    companyName: 'Tech Ventures',
-    investmentAmount: '500000',
-    phoneNumber: '+212987654321',
-    location: '456 Avenue, City, Country',
-    sector: 'Venture Capital',
-    description: 'An experienced investor with a focus on tech startups.',
+    firstName: '',
+    lastName: '',
+    email: '',
+    password: '••••••••', // Password is masked
+    companyName: '',
+    investmentAmount: '',
+    phoneNumber: '',
+    location: '',
+    sector: '',
+    description: '',
     profilePicture: 'https://via.placeholder.com/150',
   });
+
+  // State for investor-specific data
+  const [investisseurData, setInvestisseurData] = useState(null);
+  const [investisseurId, setInvestisseurId] = useState(null);
 
   // Edit mode states
   const [isEditingPersonal, setIsEditingPersonal] = useState(false);
@@ -43,16 +53,105 @@ const InvestorProfileScreen = () => {
   // Delete account modal state
   const [deleteModalVisible, setDeleteModalVisible] = useState(false);
 
+  // Loading state
+  const [isLoading, setIsLoading] = useState(false);
+
+  // Initialize data from user context and fetch investor-specific data when component mounts
+  useEffect(() => {
+    if (user) {
+      setInvestorData({
+        firstName: user.firstName || '',
+        lastName: user.lastName || '',
+        email: user.email || '',
+        password: '••••••••', // Always mask password
+        companyName: user.companyName || '',
+        investmentAmount: user.investmentAmount?.toString() || '',
+        phoneNumber: user.phoneNumber || '',
+        location: user.location || '',
+        sector: user.sector || '',
+        description: user.description || '',
+        profilePicture: user.profilePicture || 'https://via.placeholder.com/150',
+      });
+
+      // Initialize edited profile
+      setEditedProfile({
+        firstName: user.firstName || '',
+        lastName: user.lastName || '',
+        email: user.email || '',
+        password: '••••••••',
+        companyName: user.companyName || '',
+        investmentAmount: user.investmentAmount?.toString() || '',
+        phoneNumber: user.phoneNumber || '',
+        location: user.location || '',
+        sector: user.sector || '',
+        description: user.description || '',
+        profilePicture: user.profilePicture || 'https://via.placeholder.com/150',
+      });
+
+      // Fetch investor-specific data if user is an investor
+      if (user.role === 'INVESTOR' || user.role === 'investor') {
+        fetchInvestorData();
+      }
+    }
+  }, [user]);
+
+  // Fetch investor data using the user ID
+  const fetchInvestorData = async () => {
+    if (!user || !user.id) return;
+
+    setIsLoading(true);
+    try {
+      // First try to find existing investor data for this user
+      const investor = await getInvestisseurById(user.id);
+
+      if (investor) {
+        // If investor data exists, update state with it
+        setInvestisseurData(investor);
+        setInvestisseurId(investor.id);
+
+        // Update the form data with the investor-specific fields
+        setInvestorData(prev => ({
+          ...prev,
+          companyName: investor.name || prev.companyName,
+          phoneNumber: investor.phoneNumber || prev.phoneNumber,
+          location: investor.location || prev.location,
+          investmentAmount: investor.budget?.toString() || prev.investmentAmount,
+          sector: investor.typeOfInvestments || prev.sector,
+          description: investor.description || prev.description,
+          // If investor has a profile pic, use it
+          profilePicture: investor.profilePicPath || prev.profilePicture,
+        }));
+
+        setEditedProfile(prev => ({
+          ...prev,
+          companyName: investor.name || prev.companyName,
+          phoneNumber: investor.phoneNumber || prev.phoneNumber,
+          location: investor.location || prev.location,
+          investmentAmount: investor.budget?.toString() || prev.investmentAmount,
+          sector: investor.typeOfInvestments || prev.sector,
+          description: investor.description || prev.description,
+          profilePicture: investor.profilePicPath || prev.profilePicture,
+        }));
+      }
+    } catch (error) {
+      console.error('Error fetching investor data:', error);
+      // If error is 404, it might mean the user hasn't created an investor profile yet
+      // We'll create one when they save investor information
+    } finally {
+      setIsLoading(false);
+    }
+  };
+
   // Image picker functionality
   const openCamera = async () => {
     // Request permission for camera
     const { status } = await ImagePicker.requestCameraPermissionsAsync();
-    
+
     if (status !== 'granted') {
       Alert.alert('Permission Denied', 'Camera access is required to take photos.');
       return;
     }
-    
+
     // Open camera
     let result = await ImagePicker.launchCameraAsync({
       mediaTypes: ImagePicker.MediaTypeOptions.Images,
@@ -60,25 +159,30 @@ const InvestorProfileScreen = () => {
       aspect: [1, 1],
       quality: 0.7,
     });
-    
+
     if (!result.canceled && result.assets && result.assets.length > 0) {
-      // Update profile picture with the selected image
-      setInvestorData({
-        ...investorData,
+      // Update edited profile picture with the selected image
+      setEditedProfile({
+        ...editedProfile,
         profilePicture: result.assets[0].uri,
       });
+
+      // If not in edit mode, update directly
+      if (!isEditingPersonal && !isEditingInvestor) {
+        handleUpdateProfilePicture(result.assets[0].uri);
+      }
     }
   };
-  
+
   const openImageLibrary = async () => {
     // Request permission for media library
     const { status } = await ImagePicker.requestMediaLibraryPermissionsAsync();
-    
+
     if (status !== 'granted') {
       Alert.alert('Permission Denied', 'Photo library access is required to select images.');
       return;
     }
-    
+
     // Open image library
     let result = await ImagePicker.launchImageLibraryAsync({
       mediaTypes: ImagePicker.MediaTypeOptions.Images,
@@ -86,13 +190,18 @@ const InvestorProfileScreen = () => {
       aspect: [1, 1],
       quality: 0.7,
     });
-    
+
     if (!result.canceled && result.assets && result.assets.length > 0) {
-      // Update profile picture with the selected image
-      setInvestorData({
-        ...investorData,
+      // Update edited profile picture with the selected image
+      setEditedProfile({
+        ...editedProfile,
         profilePicture: result.assets[0].uri,
       });
+
+      // If not in edit mode, update directly
+      if (!isEditingPersonal && !isEditingInvestor) {
+        handleUpdateProfilePicture(result.assets[0].uri);
+      }
     }
   };
 
@@ -117,34 +226,169 @@ const InvestorProfileScreen = () => {
     );
   };
 
+  // Handle direct profile picture update
+  const handleUpdateProfilePicture = async (imageUri) => {
+    if (!user || !user.id) {
+      Alert.alert('Error', 'Unable to update profile. User information is missing.');
+      return;
+    }
+
+    setIsLoading(true);
+    try {
+      // Prepare update data
+      const updateData = {
+        ...user,
+        profilePicture: imageUri
+      };
+
+      // Call API to update user
+      const updatedUser = await updateUser(user.id, updateData);
+
+      // If investor data exists, also update investor profile picture
+      if (investisseurId) {
+        const profilePic = {
+          uri: imageUri,
+          type: 'image/jpeg',
+          name: 'profile_picture.jpg'
+        };
+
+        await updateInvestisseur(investisseurId, {
+          ...investisseurData,
+          profilePic
+        });
+      }
+
+      // Update local state
+      setInvestorData({
+        ...investorData,
+        profilePicture: imageUri
+      });
+
+      Alert.alert('Profile Updated', 'Your profile picture has been successfully updated.');
+    } catch (error) {
+      console.error('Error updating profile picture:', error);
+      Alert.alert('Update Failed', 'Failed to update profile picture. Please try again.');
+    } finally {
+      setIsLoading(false);
+    }
+  };
+
   const handleChange = (field, value) => {
     setEditedProfile({ ...editedProfile, [field]: value });
   };
 
-  const handleSavePersonal = () => {
-    setInvestorData({ 
-      ...investorData,
-      firstName: editedProfile.firstName,
-      lastName: editedProfile.lastName,
-      email: editedProfile.email,
-      password: editedProfile.password
-    });
-    setIsEditingPersonal(false);
-    Alert.alert('Profile Updated', 'Your personal information has been successfully updated.');
+  const handleSavePersonal = async () => {
+    if (!user || !user.id) {
+      Alert.alert('Error', 'Unable to update profile. User information is missing.');
+      return;
+    }
+
+    setIsLoading(true);
+    try {
+      // Prepare update data - don't send password if it's masked
+      const updateData = {
+        ...user,
+        firstName: editedProfile.firstName,
+        lastName: editedProfile.lastName,
+        email: editedProfile.email
+      };
+
+      // Only include password if it was changed (not masked)
+      if (editedProfile.password !== '••••••••') {
+        updateData.password = editedProfile.password;
+      }
+
+      // Call API to update user
+      const updatedUser = await updateUser(user.id, updateData);
+
+      // Update local state
+      setInvestorData({
+        ...investorData,
+        firstName: editedProfile.firstName,
+        lastName: editedProfile.lastName,
+        email: editedProfile.email,
+        password: '••••••••' // Always mask password in display
+      });
+
+      setIsEditingPersonal(false);
+      Alert.alert('Profile Updated', 'Your personal information has been successfully updated.');
+    } catch (error) {
+      console.error('Error updating profile:', error);
+      Alert.alert('Update Failed', 'Failed to update profile. Please try again.');
+    } finally {
+      setIsLoading(false);
+    }
   };
 
-  const handleSaveInvestor = () => {
-    setInvestorData({ 
-      ...investorData,
-      companyName: editedProfile.companyName,
-      investmentAmount: editedProfile.investmentAmount,
-      phoneNumber: editedProfile.phoneNumber,
-      location: editedProfile.location,
-      sector: editedProfile.sector,
-      description: editedProfile.description
-    });
-    setIsEditingInvestor(false);
-    Alert.alert('Profile Updated', 'Your investor information has been successfully updated.');
+  const handleSaveInvestor = async () => {
+    if (!user || !user.id) {
+      Alert.alert('Error', 'Unable to update profile. User information is missing.');
+      return;
+    }
+
+    setIsLoading(true);
+    try {
+      // First, update the user data in the users table
+      const userUpdateData = {
+        ...user,
+        companyName: editedProfile.companyName,
+        investmentAmount: parseFloat(editedProfile.investmentAmount) || 0,
+        phoneNumber: editedProfile.phoneNumber,
+        location: editedProfile.location,
+        sector: editedProfile.sector,
+        description: editedProfile.description
+      };
+
+      await updateUser(user.id, userUpdateData);
+
+      // Then, prepare the investor-specific data
+      const investorPayload = {
+        userId: user.id,
+        name: editedProfile.companyName,
+        phoneNumber: editedProfile.phoneNumber,
+        location: editedProfile.location,
+        longitude: 0, // Default value, should be updated with actual coordinates
+        latitude: 0,  // Default value, should be updated with actual coordinates
+        typeOfInvestments: editedProfile.sector,
+        budget: parseFloat(editedProfile.investmentAmount) || 0,
+        description: editedProfile.description,
+        profilePic: {
+          uri: editedProfile.profilePicture,
+          type: 'image/jpeg',
+          name: 'profile_picture.jpg'
+        }
+      };
+
+      // If investor profile exists, update it; otherwise, create new
+      let updatedInvestor;
+      if (investisseurId) {
+        updatedInvestor = await updateInvestisseur(investisseurId, investorPayload);
+      } else {
+        updatedInvestor = await createInvestisseur(investorPayload);
+        setInvestisseurId(updatedInvestor.id);
+      }
+
+      setInvestisseurData(updatedInvestor);
+
+      // Update local state
+      setInvestorData({
+        ...investorData,
+        companyName: editedProfile.companyName,
+        investmentAmount: editedProfile.investmentAmount,
+        phoneNumber: editedProfile.phoneNumber,
+        location: editedProfile.location,
+        sector: editedProfile.sector,
+        description: editedProfile.description
+      });
+
+      setIsEditingInvestor(false);
+      Alert.alert('Profile Updated', 'Your investor information has been successfully updated.');
+    } catch (error) {
+      console.error('Error updating investor profile:', error);
+      Alert.alert('Update Failed', 'Failed to update profile. Please try again.');
+    } finally {
+      setIsLoading(false);
+    }
   };
 
   const handleCancelPersonal = () => {
@@ -161,20 +405,46 @@ const InvestorProfileScreen = () => {
     setDeleteModalVisible(true);
   };
 
-  const confirmDeleteAccount = () => {
-    // Here you would add API call to delete the account
-    Alert.alert('Account Deleted', 'Your account has been successfully deleted.');
-    setDeleteModalVisible(false);
-    // Navigate to Login screen
-    navigation.dispatch(
-      CommonActions.reset({
-        index: 0,
-        routes: [{ name: 'Login' }],
-      })
-    );
+  const confirmDeleteAccount = async () => {
+    if (!user || !user.id) {
+      Alert.alert('Error', 'Unable to delete account. User information is missing.');
+      setDeleteModalVisible(false);
+      return;
+    }
+
+    setIsLoading(true);
+    try {
+      // If investor profile exists, delete it first
+      if (investisseurId) {
+        await deleteInvestisseur(investisseurId);
+      }
+
+      // Call API to delete user
+      await deleteUser(user.id);
+
+      // Logout user
+      await logout();
+
+      setDeleteModalVisible(false);
+      Alert.alert('Account Deleted', 'Your account has been successfully deleted.');
+
+      // Navigate to Login screen
+      navigation.dispatch(
+        CommonActions.reset({
+          index: 0,
+          routes: [{ name: 'Login' }],
+        })
+      );
+    } catch (error) {
+      console.error('Error deleting account:', error);
+      Alert.alert('Delete Failed', 'Failed to delete account. Please try again.');
+      setDeleteModalVisible(false);
+    } finally {
+      setIsLoading(false);
+    }
   };
 
-  const handleLogout = () => {
+  const handleLogout = async () => {
     Alert.alert(
       'Logout',
       'Are you sure you want to logout?',
@@ -186,13 +456,22 @@ const InvestorProfileScreen = () => {
         {
           text: 'Logout',
           style: 'destructive',
-          onPress: () => {
-            navigation.dispatch(
-              CommonActions.reset({
-                index: 0,
-                routes: [{ name: 'Login' }],
-              })
-            );
+          onPress: async () => {
+            setIsLoading(true);
+            try {
+              await logout();
+              navigation.dispatch(
+                CommonActions.reset({
+                  index: 0,
+                  routes: [{ name: 'Login' }],
+                })
+              );
+            } catch (error) {
+              console.error('Logout error:', error);
+              Alert.alert('Logout Error', 'Failed to logout. Please try again.');
+            } finally {
+              setIsLoading(false);
+            }
           },
         },
       ],
@@ -203,11 +482,11 @@ const InvestorProfileScreen = () => {
   return (
     <SafeAreaView style={styles.safeArea}>
       <StatusBar barStyle="dark-content" backgroundColor="#fff" />
-      
+
       {/* Header */}
       <View style={styles.header}>
         <Text style={styles.headerTitle}>Investor Profile</Text>
-        <TouchableOpacity onPress={handleLogout} style={styles.logoutButton}>
+        <TouchableOpacity onPress={handleLogout} style={styles.logoutButton} disabled={isLoading}>
           <Ionicons name="log-out-outline" size={22} color="#f44336" />
           <Text style={styles.logoutText}>Logout</Text>
         </TouchableOpacity>
@@ -217,7 +496,7 @@ const InvestorProfileScreen = () => {
         style={{ flex: 1 }}
         behavior={Platform.OS === 'ios' ? 'padding' : undefined}
       >
-        <ScrollView 
+        <ScrollView
           contentContainerStyle={styles.scrollContent}
           showsVerticalScrollIndicator={false}
         >
@@ -226,18 +505,24 @@ const InvestorProfileScreen = () => {
             <View style={styles.profileHeader}>
               <View style={styles.imageContainer}>
                 <Image source={{ uri: investorData.profilePicture }} style={styles.profileImage} />
-                <TouchableOpacity 
+                <TouchableOpacity
                   style={styles.editProfilePictureButton}
                   onPress={handleImageSelection}
+                  disabled={isLoading}
                 >
                   <Ionicons name="camera" size={20} color="#fff" />
                 </TouchableOpacity>
               </View>
-              
+
               <Text style={styles.fullName}>
                 {investorData.firstName} {investorData.lastName}
               </Text>
               <Text style={styles.companyName}>{investorData.companyName}</Text>
+              {investorData.sector && (
+                <View style={styles.sectorBadge}>
+                  <Text style={styles.sectorText}>{investorData.sector}</Text>
+                </View>
+              )}
             </View>
 
             {/* Personal Information Section */}
@@ -247,9 +532,9 @@ const InvestorProfileScreen = () => {
                   <Ionicons name="person" size={22} color="#4CAF50" style={styles.sectionIcon} />
                   <Text style={styles.sectionHeader}>Personal Information</Text>
                 </View>
-                {!isEditingPersonal && !isEditingInvestor && (
-                  <TouchableOpacity 
-                    style={styles.sectionEditButton} 
+                {!isEditingPersonal && !isEditingInvestor && !isLoading && (
+                  <TouchableOpacity
+                    style={styles.sectionEditButton}
                     onPress={() => {
                       setEditedProfile({ ...investorData });
                       setIsEditingPersonal(true);
@@ -280,7 +565,7 @@ const InvestorProfileScreen = () => {
                     ]}
                     value={isEditingPersonal ? editedProfile[key] : investorData[key]}
                     onChangeText={(text) => handleChange(key, text)}
-                    editable={isEditingPersonal}
+                    editable={isEditingPersonal && !isLoading}
                     secureTextEntry={key === 'password'}
                     placeholderTextColor="#999"
                   />
@@ -290,11 +575,25 @@ const InvestorProfileScreen = () => {
               {/* Save/Cancel Buttons for Personal Info */}
               {isEditingPersonal && (
                 <View style={styles.buttonContainer}>
-                  <TouchableOpacity style={styles.saveButton} onPress={handleSavePersonal}>
-                    <Ionicons name="checkmark-circle" size={18} color="#fff" />
-                    <Text style={styles.buttonText}>Save</Text>
+                  <TouchableOpacity
+                    style={styles.saveButton}
+                    onPress={handleSavePersonal}
+                    disabled={isLoading}
+                  >
+                    {isLoading ? (
+                      <Text style={styles.buttonText}>Saving...</Text>
+                    ) : (
+                      <>
+                        <Ionicons name="checkmark-circle" size={18} color="#fff" />
+                        <Text style={styles.buttonText}>Save</Text>
+                      </>
+                    )}
                   </TouchableOpacity>
-                  <TouchableOpacity style={styles.cancelButton} onPress={handleCancelPersonal}>
+                  <TouchableOpacity
+                    style={styles.cancelButton}
+                    onPress={handleCancelPersonal}
+                    disabled={isLoading}
+                  >
                     <Ionicons name="close-circle" size={18} color="#fff" />
                     <Text style={styles.buttonText}>Cancel</Text>
                   </TouchableOpacity>
@@ -309,9 +608,9 @@ const InvestorProfileScreen = () => {
                   <Ionicons name="cash" size={22} color="#4CAF50" style={styles.sectionIcon} />
                   <Text style={styles.sectionHeader}>Investor Information</Text>
                 </View>
-                {!isEditingPersonal && !isEditingInvestor && (
-                  <TouchableOpacity 
-                    style={styles.sectionEditButton} 
+                {!isEditingPersonal && !isEditingInvestor && !isLoading && (
+                  <TouchableOpacity
+                    style={styles.sectionEditButton}
                     onPress={() => {
                       setEditedProfile({ ...investorData });
                       setIsEditingInvestor(true);
@@ -343,8 +642,9 @@ const InvestorProfileScreen = () => {
                     ]}
                     value={isEditingInvestor ? editedProfile[key] : investorData[key]}
                     onChangeText={(text) => handleChange(key, text)}
-                    editable={isEditingInvestor}
+                    editable={isEditingInvestor && !isLoading}
                     placeholderTextColor="#999"
+                    keyboardType={key === 'investmentAmount' ? 'numeric' : 'default'}
                   />
                 </View>
               ))}
@@ -362,32 +662,61 @@ const InvestorProfileScreen = () => {
                   ]}
                   value={isEditingInvestor ? editedProfile.description : investorData.description}
                   onChangeText={(text) => handleChange('description', text)}
-                  editable={isEditingInvestor}
+                  editable={isEditingInvestor && !isLoading}
                   multiline
                   numberOfLines={4}
                   placeholderTextColor="#999"
                 />
               </View>
 
+              {/* Investor Status Indicator */}
+              <View style={styles.statusContainer}>
+                <Ionicons
+                  name={investisseurData ? "checkmark-circle" : "alert-circle"}
+                  size={24}
+                  color={investisseurData ? "#4CAF50" : "#FFA000"}
+                />
+                <Text style={[styles.statusText, { color: investisseurData ? "#4CAF50" : "#FFA000" }]}>
+                  {investisseurData
+                    ? "Investor profile is active"
+                    : "Complete your investor information to activate your profile"}
+                </Text>
+              </View>
+
               {/* Save/Cancel Buttons for Investor Info */}
               {isEditingInvestor && (
                 <View style={styles.buttonContainer}>
-                  <TouchableOpacity style={styles.saveButton} onPress={handleSaveInvestor}>
-                    <Ionicons name="checkmark-circle" size={18} color="#fff" />
-                    <Text style={styles.buttonText}>Save</Text>
+                  <TouchableOpacity
+                    style={styles.saveButton}
+                    onPress={handleSaveInvestor}
+                    disabled={isLoading}
+                  >
+                    {isLoading ? (
+                      <Text style={styles.buttonText}>Saving...</Text>
+                    ) : (
+                      <>
+                        <Ionicons name="checkmark-circle" size={18} color="#fff" />
+                        <Text style={styles.buttonText}>Save</Text>
+                      </>
+                    )}
                   </TouchableOpacity>
-                  <TouchableOpacity style={styles.cancelButton} onPress={handleCancelInvestor}>
+                  <TouchableOpacity
+                    style={styles.cancelButton}
+                    onPress={handleCancelInvestor}
+                    disabled={isLoading}
+                  >
                     <Ionicons name="close-circle" size={18} color="#fff" />
                     <Text style={styles.buttonText}>Cancel</Text>
                   </TouchableOpacity>
                 </View>
               )}
             </View>
-            
+
             {/* Delete Account Button */}
-            <TouchableOpacity 
-              style={styles.deleteAccountButton} 
+            <TouchableOpacity
+              style={styles.deleteAccountButton}
               onPress={handleDeleteAccount}
+              disabled={isLoading}
             >
               <Ionicons name="trash-outline" size={20} color="#fff" />
               <Text style={styles.deleteAccountText}>Delete Account</Text>
@@ -416,16 +745,24 @@ const InvestorProfileScreen = () => {
               <TouchableOpacity
                 style={[styles.modalButton, styles.modalCancelButton]}
                 onPress={() => setDeleteModalVisible(false)}
+                disabled={isLoading}
               >
                 <Text style={styles.modalCancelText}>Cancel</Text>
               </TouchableOpacity>
               <TouchableOpacity
                 style={[styles.modalButton, styles.modalDeleteButton]}
                 onPress={confirmDeleteAccount}
+                disabled={isLoading}
               >
-                <Text style={styles.modalDeleteText}>
-                  Delete
-                </Text>
+                {isLoading ? (
+                  <Text style={styles.modalDeleteText}>
+                    Deleting...
+                  </Text>
+                ) : (
+                  <Text style={styles.modalDeleteText}>
+                    Delete
+                  </Text>
+                )}
               </TouchableOpacity>
             </View>
           </View>
