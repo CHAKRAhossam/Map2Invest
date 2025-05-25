@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useMemo } from 'react';
-import { View, Text, FlatList, TouchableOpacity, Dimensions, StyleSheet, Platform, Animated } from 'react-native';
+import { View, Text, FlatList, TouchableOpacity, Dimensions, StyleSheet, Platform, Animated, ActivityIndicator } from 'react-native';
 import MapView, { Marker } from 'react-native-maps';
 import * as Location from 'expo-location';
 import { useNavigation, useRoute } from '@react-navigation/native';
@@ -9,6 +9,7 @@ import { StatusBar } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 
 import InvestorDetail from '../investor/InvestorDetail';
+import { getAllInvestisseurs, findInvestisseursByType } from '../../services/InvestisseurService';
 
 const { width, height } = Dimensions.get('window');
 
@@ -32,7 +33,10 @@ const CompanyDashboard = () => {
   const [sectorFilter, setSectorFilter] = useState('All');
   const [mapKey, setMapKey] = useState(1);
   const [isExpandedMap, setIsExpandedMap] = useState(false);
-  
+  const [investors, setInvestors] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState(null);
+
   // Animated values
   const mapHeightAnim = useState(new Animated.Value(height * 0.4))[0];
 
@@ -40,59 +44,67 @@ const CompanyDashboard = () => {
   const navigation = useNavigation();
   const route = useRoute();
 
-  // Investors data
-  const investors = [
-    {
-      id: '1',
-      name: 'BMCE Capital / Bank of Africa',
-      sector: 'Finance, real estate, SMEs, energy',
-      description: 'Investment bank across Africa',
-      latitude: 33.5731,
-      longitude: -7.5898,
-    },
-    {
-      id: '2',
-      name: 'Al Mada',
-      sector: 'Energy, telecom, banking, mining',
-      description: 'Multisector holding company',
-      latitude: 33.6,
-      longitude: -7.62,
-    },
-    {
-      id: '3',
-      name: 'Afineety Capital',
-      sector: 'Technology, startups',
-      description: 'VC firm focused on tech',
-      latitude: 33.57,
-      longitude: -7.61,
-    },
-    {
-      id: '4',
-      name: 'CDG Invest',
-      sector: 'Infrastructure, tourism',
-      description: 'Government-backed investment fund',
-      latitude: 33.59,
-      longitude: -7.60,
-    },
-  ];
-
   // Extract all unique sectors from the data
   const uniqueSectors = useMemo(() => {
     const sectorSet = new Set();
     investors.forEach(investor => {
-      const sectors = investor.sector.split(', ');
-      sectors.forEach(sector => sectorSet.add(sector.trim()));
+      // Use typeOfInvestments from fetched data
+      if (investor.typeOfInvestments) {
+        const sectors = investor.typeOfInvestments.split(', ');
+        sectors.forEach(sector => sectorSet.add(sector.trim()));
+      }
     });
     return ['All', ...Array.from(sectorSet)].sort();
-  }, []);
+  }, [investors]);
 
   // Filter investors based on selected sector
   const filteredInvestors = useMemo(() => {
-    return sectorFilter === 'All' 
-      ? investors 
-      : investors.filter(investor => 
-          investor.sector.toLowerCase().includes(sectorFilter.toLowerCase())
+    return sectorFilter === 'All'
+      ? investors
+      : investors.filter(investor =>
+          investor.typeOfInvestments?.toLowerCase().includes(sectorFilter.toLowerCase())
         );
+  }, [sectorFilter, investors]);
+
+  // Fetch investors data
+  const fetchInvestors = async () => {
+    try {
+      setLoading(true);
+      setError(null);
+      let data;
+
+      if (sectorFilter === 'All') {
+        data = await getAllInvestisseurs();
+      } else {
+        data = await findInvestisseursByType(sectorFilter);
+      }
+
+      // Transform the data to match the required format
+      const formattedData = data.map(investor => ({
+        id: investor.id.toString(),
+        name: investor.name,
+        sector: investor.typeOfInvestments,
+        description: investor.description,
+        // Use actual location data or fallback to default values
+        latitude: investor.latitude || 33.5731 + (Math.random() * 0.1 - 0.05),
+        longitude: investor.longitude || -7.5898 + (Math.random() * 0.1 - 0.05),
+        budget: investor.budget,
+        phoneNumber: investor.phoneNumber,
+        location: investor.location,
+        profilePicPath: investor.profilePicPath
+      }));
+
+      setInvestors(formattedData);
+    } catch (err) {
+      console.error('Error fetching investors:', err);
+      setError('Failed to load investors. Please try again later.');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    fetchInvestors();
   }, [sectorFilter]);
 
   useEffect(() => {
@@ -101,7 +113,7 @@ const CompanyDashboard = () => {
       try {
         const { status } = await Location.requestForegroundPermissionsAsync();
         if (status !== 'granted') {
-          console.warn('Permission denied');
+          console.warn('Location permission denied');
           return;
         }
         const location = await Location.getCurrentPositionAsync({});
@@ -115,7 +127,7 @@ const CompanyDashboard = () => {
     if (route.params?.updatedOffer) {
       // Do something with the updated offer data
       console.log('Offer updated:', route.params.updatedOffer);
-      
+
       // Clear the params after handling to prevent re-processing
       navigation.setParams({ updatedOffer: undefined });
     }
@@ -124,7 +136,7 @@ const CompanyDashboard = () => {
   // Force map refresh when filter changes
   useEffect(() => {
     setMapKey(prev => prev + 1);
-  }, [sectorFilter]);
+  }, [filteredInvestors]);
 
   const openModal = (investor) => {
     setSelectedInvestor(investor);
@@ -140,7 +152,7 @@ const CompanyDashboard = () => {
 
   const handleOffer = () => {
     setModalVisible(false);
-    
+
     // Instead of showing a modal, navigate to the CompanyOfferModal screen
     if (selectedInvestor) {
       // Create an offer object with initial data
@@ -150,12 +162,12 @@ const CompanyDashboard = () => {
         status: 'Pending',
         date: new Date().toLocaleString(),
         investorDetails: {
-          type: selectedInvestor.sector.split(',')[0], // Just use first sector as type
+          type: selectedInvestor.sector?.split(',')[0] || 'General', // Just use first sector as type
           id: selectedInvestor.id
         },
         description: '', // Empty description to start
       };
-      
+
       // Navigate to the CompanyOfferModal screen with the offer data
       navigation.navigate('CompanyOfferModal', {
         offer,
@@ -172,12 +184,54 @@ const CompanyDashboard = () => {
   const toggleMapSize = (expand = null) => {
     const newState = expand !== null ? expand : !isExpandedMap;
     setIsExpandedMap(newState);
-    
+
     Animated.timing(mapHeightAnim, {
       toValue: newState ? height * 0.7 : height * 0.4,
       duration: 300,
       useNativeDriver: false
     }).start();
+  };
+
+  // Calculate map region based on investors
+  const getMapRegion = () => {
+    if (filteredInvestors.length === 0) {
+      // Default region - Casablanca
+      return {
+        latitude: 33.5731,
+        longitude: -7.5898,
+        latitudeDelta: 0.1,
+        longitudeDelta: 0.1,
+      };
+    }
+
+    // If we have investors, calculate bounds
+    let minLat = Number.MAX_VALUE;
+    let maxLat = Number.MIN_VALUE;
+    let minLon = Number.MAX_VALUE;
+    let maxLon = Number.MIN_VALUE;
+
+    filteredInvestors.forEach(inv => {
+      minLat = Math.min(minLat, inv.latitude);
+      maxLat = Math.max(maxLat, inv.latitude);
+      minLon = Math.min(minLon, inv.longitude);
+      maxLon = Math.max(maxLon, inv.longitude);
+    });
+
+    // Add some padding
+    const latDelta = (maxLat - minLat) * 1.5 || 0.1;
+    const lonDelta = (maxLon - minLon) * 1.5 || 0.1;
+
+    return {
+      latitude: (minLat + maxLat) / 2,
+      longitude: (minLon + maxLon) / 2,
+      latitudeDelta: Math.max(0.01, latDelta),
+      longitudeDelta: Math.max(0.01, lonDelta),
+    };
+  };
+
+  // Handle refresh
+  const handleRefresh = () => {
+    fetchInvestors();
   };
 
   return (
@@ -188,7 +242,7 @@ const CompanyDashboard = () => {
           <Ionicons name="funnel-outline" size={16} color="#0066cc" />
           <Text style={styles.filterLabelText}>Filter sector</Text>
         </View>
-        
+
         {Platform.OS === 'ios' ? (
           <View style={styles.compactPickerContainer}>
             <Picker
@@ -213,6 +267,10 @@ const CompanyDashboard = () => {
             ))}
           </Picker>
         )}
+
+        <TouchableOpacity onPress={handleRefresh} style={styles.refreshButton}>
+          <Ionicons name="refresh" size={20} color="#0066cc" />
+        </TouchableOpacity>
       </View>
 
       {/* Selected Sector Chip */}
@@ -233,12 +291,7 @@ const CompanyDashboard = () => {
         <MapView
           key={mapKey}
           style={styles.map}
-          initialRegion={{
-            latitude: 33.5731,
-            longitude: -7.5898,
-            latitudeDelta: 0.1,
-            longitudeDelta: 0.1,
-          }}
+          initialRegion={getMapRegion()}
         >
           {filteredInvestors.map((inv) => (
             <Marker
@@ -250,49 +303,88 @@ const CompanyDashboard = () => {
             />
           ))}
         </MapView>
-        
+
         {/* Map resize handle */}
-        <TouchableOpacity 
-          style={styles.mapResizeHandle} 
+        <TouchableOpacity
+          style={styles.mapResizeHandle}
           onPress={() => toggleMapSize()}
         >
-          <Ionicons 
-            name={isExpandedMap ? "chevron-up" : "chevron-down"} 
-            size={24} 
-            color="#0066cc" 
+          <Ionicons
+            name={isExpandedMap ? "chevron-up" : "chevron-down"}
+            size={24}
+            color="#0066cc"
           />
         </TouchableOpacity>
       </Animated.View>
 
+      {/* Loading indicator */}
+      {loading && (
+        <View style={styles.loadingContainer}>
+          <ActivityIndicator size="large" color="#0066cc" />
+          <Text style={styles.loadingText}>Loading investors...</Text>
+        </View>
+      )}
+
+      {/* Error message */}
+      {error && (
+        <View style={styles.errorContainer}>
+          <Ionicons name="alert-circle" size={24} color="#cc0000" />
+          <Text style={styles.errorText}>{error}</Text>
+          <TouchableOpacity style={styles.retryButton} onPress={handleRefresh}>
+            <Text style={styles.retryText}>Retry</Text>
+          </TouchableOpacity>
+        </View>
+      )}
+
+      {/* Empty state */}
+      {!loading && !error && filteredInvestors.length === 0 && (
+        <View style={styles.emptyContainer}>
+          <Ionicons name="search" size={50} color="#999" />
+          <Text style={styles.emptyTitle}>No investors found</Text>
+          <Text style={styles.emptyText}>
+            {sectorFilter !== 'All'
+              ? `No investors found for the selected sector: ${sectorFilter}`
+              : 'No investors available at the moment'}
+          </Text>
+          <TouchableOpacity style={styles.refreshEmptyButton} onPress={handleRefresh}>
+            <Text style={styles.refreshEmptyText}>Refresh</Text>
+          </TouchableOpacity>
+        </View>
+      )}
+
       {/* List Section */}
-      <FlatList
-        data={filteredInvestors}
-        keyExtractor={(item) => item.id}
-        renderItem={({ item }) => {
-          const distance = userLocation
-            ? `${getDistanceFromLatLonInKm(
-                userLocation.latitude,
-                userLocation.longitude,
-                item.latitude,
-                item.longitude
-              )} km`
-            : '...';
+      {!loading && !error && filteredInvestors.length > 0 && (
+        <FlatList
+          data={filteredInvestors}
+          keyExtractor={(item) => item.id}
+          renderItem={({ item }) => {
+            const distance = userLocation
+              ? `${getDistanceFromLatLonInKm(
+                  userLocation.latitude,
+                  userLocation.longitude,
+                  item.latitude,
+                  item.longitude
+                )} km`
+              : '...';
 
-          return (
-            <View style={styles.investorItem}>
-              <View style={styles.investorInfo}>
-                <Text style={styles.investorName}>{item.name}</Text>
-                <Text style={styles.sector} numberOfLines={1}>{item.sector}</Text>
-                <Text style={styles.distance}>{distance}</Text>
+            return (
+              <View style={styles.investorItem}>
+                <View style={styles.investorInfo}>
+                  <Text style={styles.investorName}>{item.name}</Text>
+                  <Text style={styles.sector} numberOfLines={1}>{item.typeOfInvestments || item.sector}</Text>
+                  <Text style={styles.distance}>{distance}</Text>
+                </View>
+
+                <TouchableOpacity onPress={() => openModal(item)} style={styles.plusButton}>
+                  <Text style={styles.plusText}>+</Text>
+                </TouchableOpacity>
               </View>
-
-              <TouchableOpacity onPress={() => openModal(item)} style={styles.plusButton}>
-                <Text style={styles.plusText}>+</Text>
-              </TouchableOpacity>
-            </View>
-          );
-        }}
-      />
+            );
+          }}
+          refreshing={loading}
+          onRefresh={handleRefresh}
+        />
+      )}
 
       {/* Investor Detail Modal */}
       {selectedInvestor && (
@@ -342,7 +434,7 @@ const styles = StyleSheet.create({
     overflow: 'hidden',
   },
   compactPicker: {
-    width: width * 0.5, 
+    width: width * 0.5,
     height: 35,
   },
   compactPickerIOS: {
@@ -354,6 +446,9 @@ const styles = StyleSheet.create({
   pickerItemIOS: {
     height: 100,
     fontSize: 16,
+  },
+  refreshButton: {
+    padding: 8,
   },
   // Selected Filter Chip
   chipContainer: {
@@ -405,6 +500,73 @@ const styles = StyleSheet.create({
     shadowOpacity: 0.1,
     shadowRadius: 2,
     elevation: 3,
+  },
+  // Loading State
+  loadingContainer: {
+    flex: 1,
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  loadingText: {
+    marginTop: 10,
+    fontSize: 16,
+    color: '#555',
+  },
+  // Error State
+  errorContainer: {
+    flex: 1,
+    justifyContent: 'center',
+    alignItems: 'center',
+    padding: 20,
+  },
+  errorText: {
+    marginTop: 10,
+    fontSize: 16,
+    color: '#555',
+    textAlign: 'center',
+  },
+  retryButton: {
+    marginTop: 20,
+    paddingHorizontal: 20,
+    paddingVertical: 10,
+    backgroundColor: '#0066cc',
+    borderRadius: 5,
+  },
+  retryText: {
+    color: '#fff',
+    fontSize: 16,
+    fontWeight: '600',
+  },
+  // Empty State
+  emptyContainer: {
+    flex: 1,
+    justifyContent: 'center',
+    alignItems: 'center',
+    padding: 20,
+  },
+  emptyTitle: {
+    marginTop: 20,
+    fontSize: 20,
+    fontWeight: 'bold',
+    color: '#333',
+  },
+  emptyText: {
+    marginTop: 10,
+    fontSize: 16,
+    color: '#666',
+    textAlign: 'center',
+  },
+  refreshEmptyButton: {
+    marginTop: 20,
+    paddingHorizontal: 20,
+    paddingVertical: 10,
+    backgroundColor: '#0066cc',
+    borderRadius: 5,
+  },
+  refreshEmptyText: {
+    color: '#fff',
+    fontSize: 16,
+    fontWeight: '600',
   },
   // Investor List
   investorItem: {
