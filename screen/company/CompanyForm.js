@@ -1,50 +1,99 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import * as ImagePicker from 'expo-image-picker';
-import { 
-  View, 
-  Text, 
-  TextInput, 
-  TouchableOpacity, 
-  StyleSheet, 
-  ScrollView, 
+import {
+  View,
+  Text,
+  TextInput,
+  TouchableOpacity,
+  StyleSheet,
+  ScrollView,
   Alert,
   Image,
-  Platform,
+  ActivityIndicator,
   Modal
 } from 'react-native';
-import { Ionicons } from '@expo/vector-icons';
+import { createEntreprise } from '../../services/EntrepriseService';
+import * as Location from 'expo-location';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 
 const CompanyForm = ({ navigation }) => {
+  const [loading, setLoading] = useState(false);
+  const [userId, setUserId] = useState(null);
   const [formData, setFormData] = useState({
     name: '',
     registrationNumber: '',
     phoneNumber: '+212',
-    location: '',
-    sector: '',
+    longitude: null,
+    latitude: null,
+    businessSector: '',
     description: '',
-    profilePicture: ''
+    profilePic: null
   });
-  
+
   // Modal visibility states
   const [locationModalVisible, setLocationModalVisible] = useState(false);
   const [sectorModalVisible, setSectorModalVisible] = useState(false);
 
   // Location and sector options
   const locations = [
-    "Casablanca", "Rabat", "Marrakech", "Fès", 
+    "Casablanca", "Rabat", "Marrakech", "Fès",
     "Agadir", "Tanger", "Oujda", "Meknès", "El Jadida"
   ];
-  
+
+  // City coordinates (approximate) - in real app these would be more precise
+  const cityCoordinates = {
+    "Casablanca": { latitude: 33.5731, longitude: -7.5898 },
+    "Rabat": { latitude: 34.0209, longitude: -6.8416 },
+    "Marrakech": { latitude: 31.6295, longitude: -7.9811 },
+    "Fès": { latitude: 34.0181, longitude: -5.0078 },
+    "Agadir": { latitude: 30.4278, longitude: -9.5981 },
+    "Tanger": { latitude: 35.7595, longitude: -5.8340 },
+    "Oujda": { latitude: 34.6805, longitude: -1.9005 },
+    "Meknès": { latitude: 33.8935, longitude: -5.5547 },
+    "El Jadida": { latitude: 33.2316, longitude: -8.5007 }
+  };
+
   const sectors = [
-    "Technology", "Retail", "Healthcare", "Education", 
+    "Technology", "Retail", "Healthcare", "Education",
     "Finance", "Manufacturing", "Transportation", "Agriculture", "Construction"
   ];
+
+  // Fetch user ID on component mount
+  useEffect(() => {
+    const getUserId = async () => {
+      try {
+        const storedUserId = await AsyncStorage.getItem('userId');
+        if (storedUserId) {
+          setUserId(parseInt(storedUserId));
+        } else {
+          Alert.alert("Error", "Please login before creating a company profile");
+          navigation.navigate('Login');
+        }
+      } catch (error) {
+        console.error("Failed to get user ID:", error);
+        Alert.alert("Error", "Authentication error, please login again");
+        navigation.navigate('Login');
+      }
+    };
+
+    getUserId();
+  }, []);
 
   const handleChange = (field, value) => {
     setFormData({
       ...formData,
       [field]: value
     });
+
+    // If selecting a city, also update coordinates
+    if (field === 'location' && cityCoordinates[value]) {
+      setFormData(prevState => ({
+        ...prevState,
+        [field]: value,
+        longitude: cityCoordinates[value].longitude,
+        latitude: cityCoordinates[value].latitude
+      }));
+    }
   };
 
   const pickImage = async () => {
@@ -58,15 +107,53 @@ const CompanyForm = ({ navigation }) => {
       mediaTypes: ImagePicker.MediaTypeOptions.Images,
       allowsEditing: true,
       aspect: [1, 1],
-      quality: 1,
+      quality: 0.7,
     });
 
     if (!result.canceled) {
-      setFormData({ ...formData, profilePicture: result.assets[0].uri });
+      const selectedAsset = result.assets[0];
+
+      // Get the file extension from URI
+      const uriParts = selectedAsset.uri.split('.');
+      const fileExtension = uriParts[uriParts.length - 1];
+
+      // Create a file object with the right format for the API
+      const imageFile = {
+        uri: selectedAsset.uri,
+        name: `profile_picture.${fileExtension}`,
+        type: `image/${fileExtension}`
+      };
+
+      setFormData({ ...formData, profilePic: imageFile });
+    }
+  };
+
+  const getCurrentLocation = async () => {
+    try {
+      const { status } = await Location.requestForegroundPermissionsAsync();
+      if (status !== 'granted') {
+        Alert.alert('Permission to access location was denied');
+        return;
+      }
+
+      const location = await Location.getCurrentPositionAsync({});
+      setFormData(prevState => ({
+        ...prevState,
+        longitude: location.coords.longitude,
+        latitude: location.coords.latitude,
+        location: 'Current Location' // Custom location name
+      }));
+    } catch (error) {
+      console.error('Error getting location:', error);
+      Alert.alert('Error', 'Failed to get your current location');
     }
   };
 
   const isFormValid = () => {
+    if (!userId) {
+      Alert.alert("Error", "You must be logged in to create a company profile");
+      return false;
+    }
     if (!formData.name) {
       Alert.alert("Missing Information", "Please enter the company name.");
       return false;
@@ -79,11 +166,11 @@ const CompanyForm = ({ navigation }) => {
       Alert.alert("Missing Information", "Please enter a valid phone number.");
       return false;
     }
-    if (!formData.location) {
-      Alert.alert("Missing Information", "Please enter the company location.");
+    if (!formData.longitude || !formData.latitude) {
+      Alert.alert("Missing Information", "Please select a location.");
       return false;
     }
-    if (!formData.sector) {
+    if (!formData.businessSector) {
       Alert.alert("Missing Information", "Please select a business sector.");
       return false;
     }
@@ -91,16 +178,46 @@ const CompanyForm = ({ navigation }) => {
       Alert.alert("Missing Information", "Please enter a company description.");
       return false;
     }
-    if (!formData.profilePicture) {
-      Alert.alert("Missing Information", "Please select a profile picture.");
-      return false;
-    }
     return true;
   };
 
-  const handleSubmit = () => {
-    if (isFormValid()) {
-      navigation.navigate('CompanySuccess');
+  const handleSubmit = async () => {
+    if (!isFormValid()) return;
+
+    try {
+      setLoading(true);
+
+      // Prepare data for API
+      const entrepriseData = {
+        userId: userId,
+        name: formData.name,
+        registrationNumber: formData.registrationNumber,
+        phoneNumber: formData.phoneNumber,
+        longitude: formData.longitude,
+        latitude: formData.latitude,
+        businessSector: formData.businessSector,
+        description: formData.description,
+        profilePic: formData.profilePic
+      };
+
+      // Call API service
+      const result = await createEntreprise(entrepriseData);
+      console.log('Company created:', result);
+
+      // Show success and navigate
+      Alert.alert(
+        "Success",
+        "Your company profile has been created successfully!",
+        [{ text: "OK", onPress: () => navigation.navigate('CompanySuccess', { entreprise: result }) }]
+      );
+    } catch (error) {
+      console.error('Error creating company:', error);
+      Alert.alert(
+        "Error",
+        error.response?.data?.message || "Failed to create company profile. Please try again."
+      );
+    } finally {
+      setLoading(false);
     }
   };
 
@@ -117,7 +234,7 @@ const CompanyForm = ({ navigation }) => {
           <Text style={styles.label}>Name</Text>
           <TextInput
             style={styles.input}
-            placeholder="Full name"
+            placeholder="Full company name"
             value={formData.name}
             onChangeText={(text) => handleChange('name', text)}
           />
@@ -127,10 +244,10 @@ const CompanyForm = ({ navigation }) => {
           <Text style={styles.label}>Company registration number</Text>
           <TextInput
             style={styles.input}
-            placeholder="Number"
+            placeholder="Registration number"
             value={formData.registrationNumber}
             onChangeText={(text) => handleChange('registrationNumber', text)}
-            keyboardType="number-pad"
+            keyboardType="default"
           />
         </View>
 
@@ -148,15 +265,23 @@ const CompanyForm = ({ navigation }) => {
         {/* Location Field */}
         <View style={styles.fieldContainer}>
           <Text style={styles.label}>Location</Text>
-          <TouchableOpacity 
-            style={styles.selectInput}
-            onPress={() => setLocationModalVisible(true)}
-          >
-            <Text style={formData.location ? styles.selectValue : styles.selectPlaceholder}>
-              {formData.location || 'Select a city'}
-            </Text>
-          </TouchableOpacity>
-          
+          <View style={styles.locationContainer}>
+            <TouchableOpacity
+              style={styles.selectInput}
+              onPress={() => setLocationModalVisible(true)}
+            >
+              <Text style={formData.location ? styles.selectValue : styles.selectPlaceholder}>
+                {formData.location || 'Select a city'}
+              </Text>
+            </TouchableOpacity>
+            <TouchableOpacity
+              style={styles.getCurrentLocationButton}
+              onPress={getCurrentLocation}
+            >
+              <Text style={styles.getCurrentLocationText}>Current</Text>
+            </TouchableOpacity>
+          </View>
+
           {/* Location Modal */}
           <Modal
             animationType="slide"
@@ -200,15 +325,15 @@ const CompanyForm = ({ navigation }) => {
         {/* Business Sector Field */}
         <View style={styles.fieldContainer}>
           <Text style={styles.label}>Business sector</Text>
-          <TouchableOpacity 
-            style={styles.selectInput} 
+          <TouchableOpacity
+            style={styles.selectInput}
             onPress={() => setSectorModalVisible(true)}
           >
-            <Text style={formData.sector ? styles.selectValue : styles.selectPlaceholder}>
-              {formData.sector || 'Select a sector'}
+            <Text style={formData.businessSector ? styles.selectValue : styles.selectPlaceholder}>
+              {formData.businessSector || 'Select a sector'}
             </Text>
           </TouchableOpacity>
-          
+
           {/* Sector Modal */}
           <Modal
             animationType="slide"
@@ -225,13 +350,13 @@ const CompanyForm = ({ navigation }) => {
                       key={index}
                       style={styles.modalItem}
                       onPress={() => {
-                        handleChange('sector', sector);
+                        handleChange('businessSector', sector);
                         setSectorModalVisible(false);
                       }}
                     >
                       <Text style={[
                         styles.modalItemText,
-                        formData.sector === sector && styles.selectedItemText
+                        formData.businessSector === sector && styles.selectedItemText
                       ]}>
                         {sector}
                       </Text>
@@ -255,38 +380,45 @@ const CompanyForm = ({ navigation }) => {
             style={[styles.input, styles.textArea]}
             value={formData.description}
             onChangeText={(text) => handleChange('description', text)}
-            placeholder="Enter description"
+            placeholder="Describe your company and services"
             placeholderTextColor="#999"
             multiline={true}
             blurOnSubmit={true}
             returnKeyType="default"
+            maxLength={1000}
           />
         </View>
 
         <View style={styles.fieldContainer}>
           <Text style={styles.label}>Profile picture</Text>
           <TouchableOpacity style={styles.selectProfileButton} onPress={pickImage}>
-            <Text style={styles.selectProfileText}>Select Profile</Text>
+            <Text style={styles.selectProfileText}>Select Profile Picture</Text>
           </TouchableOpacity>
-          {formData.profilePicture && (
+          {formData.profilePic && (
             <Image
-              source={{ uri: formData.profilePicture }}
+              source={{ uri: formData.profilePic.uri }}
               style={styles.previewImage}
             />
           )}
         </View>
 
         <View style={styles.buttonContainer}>
-          <TouchableOpacity 
+          <TouchableOpacity
             style={styles.continueButton}
             onPress={handleSubmit}
+            disabled={loading}
           >
-            <Text style={styles.continueButtonText}>Continue</Text>
+            {loading ? (
+              <ActivityIndicator color="#FFFFFF" size="small" />
+            ) : (
+              <Text style={styles.continueButtonText}>Create Company</Text>
+            )}
           </TouchableOpacity>
 
-          <TouchableOpacity 
+          <TouchableOpacity
             style={styles.cancelButton}
             onPress={handleCancel}
+            disabled={loading}
           >
             <Text style={styles.cancelButtonText}>Cancel</Text>
           </TouchableOpacity>
@@ -330,6 +462,10 @@ const styles = StyleSheet.create({
     height: 100,
     textAlignVertical: 'top',
   },
+  locationContainer: {
+    flexDirection: 'row',
+    alignItems: 'center',
+  },
   selectInput: {
     borderWidth: 1,
     borderColor: '#CCCCCC',
@@ -338,6 +474,20 @@ const styles = StyleSheet.create({
     fontSize: 16,
     justifyContent: 'center',
     height: 50,
+    flex: 3,
+  },
+  getCurrentLocationButton: {
+    backgroundColor: '#1F2B50',
+    height: 50,
+    justifyContent: 'center',
+    alignItems: 'center',
+    borderRadius: 10,
+    marginLeft: 10,
+    flex: 1,
+  },
+  getCurrentLocationText: {
+    color: 'white',
+    fontWeight: '500',
   },
   selectValue: {
     fontSize: 16,
