@@ -30,7 +30,7 @@ public class EntrepriseController {
     @Autowired
     private EntrepriseService entrepriseService;
 
-    @Value("${file.upload-dir:uploads}")
+    @Value("uploads")
     private String uploadDir;
 
     /**
