@@ -20,11 +20,14 @@ public class User {
     @Column(nullable = false, unique = true)
     private String email;
 
-    @Column(nullable = false)
+    @Column(nullable = true) // Now nullable since Clerk handles passwords
     private String password;
 
+    @Column(name = "clerk_id", unique = true)
+    private String clerkId;
+
     @Enumerated(EnumType.STRING)
-    @Column(nullable = false)
+    @Column(nullable = true)
     private Role role;
 
     // Bidirectional relationships - only one will be populated based on role
@@ -79,6 +82,14 @@ public class User {
 
     public void setPassword(String password) {
         this.password = password;
+    }
+
+    public String getClerkId() {
+        return clerkId;
+    }
+
+    public void setClerkId(String clerkId) {
+        this.clerkId = clerkId;
     }
 
     public Role getRole() {
