@@ -2,8 +2,10 @@ import React, { useState } from 'react';
 import { View, Text, TextInput, TouchableOpacity, Image, StyleSheet, ActivityIndicator } from 'react-native';
 import { Alert } from 'react-native';
 import { loginUser } from '../../services/userService';
+import { useAuth } from '../../services/AuthContext'; // adjust the path based on where you saved it
 
 const LoginScreen = ({ navigation }) => {
+  const { login } = useAuth();
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [isLoading, setIsLoading] = useState(false);
@@ -23,15 +25,16 @@ const LoginScreen = ({ navigation }) => {
     }
     return true;
   };
-  
+
   const handleLogin = async () => {
     if (!validateInputs()) return;
-  
+
     try {
       setIsLoading(true);
       const userData = await loginUser(email, password);
+      login(userData); // store globally
       console.log('Login successful:', userData);
-  
+
       if (userData.role) {
         switch(userData.role) {
           case 'INVESTISSEUR':
@@ -57,7 +60,7 @@ const LoginScreen = ({ navigation }) => {
       setIsLoading(false);
     }
   };
-  
+
 
 
   return (

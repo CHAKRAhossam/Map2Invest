@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import {
   View,
   Text,
@@ -7,122 +7,236 @@ import {
   TouchableOpacity,
   SafeAreaView,
   Modal,
-  Image,
+  ActivityIndicator,
   StatusBar,
 } from 'react-native';
+import { useAuth } from '../../services/AuthContext';
+import { getDemandesByDestinataire, updateDemandeStatut, STATUS } from '../../services/DemandeService';
+import { getInvestisseurById } from '../../services/InvestisseurService';
 
-// Sample data for DMS listings
-const dms = [
-  {
-    id: 1,
-    name: 'Azur Partners',
-    location: '8, Rue Ali Abderrazak, 3ᵉ étage, Casablanca, Maroc',
-    sector: 'Fintech, EdTech, HealthTech, B2B/B2C services',
-    phone: '+212 522 25 16 61',
-    logo: 'https://placeholder.com/logo1', // You would replace with actual logo URL
-  },
-  {
-    id: 2,
-    name: 'SouthBridge A&I',
-    location: '23, Route dArfna supérieure, Ain Diab, Casablanca',
-    sector: 'Education, healthcare, finance, green transition',
-    phone: '+212 522 79 99 99',
-    logo: 'https://placeholder.com/logo2', // You would replace with actual logo URL
-  },
-];
-
-// Card component for each DMS listing
-const DMSCard = ({ item, onAction, onViewProfile }) => {
+// Card component for each demande/investor request
+const DemandeCard = ({ item, onAction, onViewProfile }) => {
   return (
     <View style={styles.card}>
       <View style={styles.cardHeader}>
         <View style={styles.logoPlaceholder}>
-          <Text style={styles.logoText}>{item.name.charAt(0)}</Text>
+          <Text style={styles.logoText}>{item.investisseurName ? item.investisseurName.charAt(0) : '?'}</Text>
         </View>
         <View style={styles.headerInfo}>
-          <Text style={styles.name}>{item.name}</Text>
-          <Text style={styles.sectorBadge}>{item.sector.split(',')[0]}</Text>
+          <Text style={styles.name}>{item.investisseurName || 'Unknown Investor'}</Text>
+          <Text style={styles.sectorBadge}>
+            {item.typeOfInvestments ? item.typeOfInvestments.split(',')[0] : 'Undefined'}
+          </Text>
         </View>
       </View>
-      
+
       <View style={styles.cardContent}>
         <View style={styles.infoRow}>
           <Text style={styles.infoLabel}>Location</Text>
-          <Text style={styles.infoValue}>{item.location}</Text>
+          <Text style={styles.infoValue}>{item.location || 'Location not available'}</Text>
         </View>
-        
+
         <View style={styles.infoRow}>
-          <Text style={styles.infoLabel}>Sectors</Text>
-          <Text style={styles.infoValue}>{item.sector}</Text>
+          <Text style={styles.infoLabel}>Investment Types</Text>
+          <Text style={styles.infoValue}>{item.typeOfInvestments || 'Not specified'}</Text>
         </View>
-        
+
         <View style={styles.infoRow}>
-          <Text style={styles.infoLabel}>Contact</Text>
-          <Text style={styles.infoValue}>{item.phone}</Text>
+          <Text style={styles.infoLabel}>Budget Range</Text>
+          <Text style={styles.infoValue}>{item.budget ? `${item.budget} MAD` : 'Not specified'}</Text>
+        </View>
+
+        {item.message && (
+          <View style={styles.infoRow}>
+            <Text style={styles.infoLabel}>Message</Text>
+            <Text style={styles.infoValue}>{item.message}</Text>
+          </View>
+        )}
+
+        <View style={styles.infoRow}>
+          <Text style={styles.infoLabel}>Request Status</Text>
+          <Text style={[
+            styles.statusBadge,
+            item.statut === STATUS.ACCEPTED ? styles.statusAccepted :
+            item.statut === STATUS.REJECTED ? styles.statusRejected :
+            styles.statusPending
+          ]}>
+            {item.statut === STATUS.ACCEPTED ? 'Accepted' :
+             item.statut === STATUS.REJECTED ? 'Rejected' :
+             'Pending'}
+          </Text>
         </View>
       </View>
-      
-      <View style={styles.cardActions}>
-        <TouchableOpacity
-          style={[styles.actionButton, styles.denyButton]}
-          onPress={() => onAction('Deny', item.name)}
-        >
-          <Text style={styles.denyButtonText}>Deny</Text>
-        </TouchableOpacity>
-        
-        <TouchableOpacity
-          style={[styles.actionButton, styles.acceptButton]}
-          onPress={() => onAction('Accept', item.name)}
-        >
-          <Text style={styles.actionButtonText}>Accept</Text>
-        </TouchableOpacity>
-        
-        <TouchableOpacity
-          style={[styles.actionButton, styles.viewProfileButton]}
-          onPress={() => onViewProfile(item)}
-        >
-          <Text style={styles.viewProfileText}>View Profile</Text>
-        </TouchableOpacity>
-      </View>
+
+      {item.statut === STATUS.PENDING && (
+        <View style={styles.cardActions}>
+          <TouchableOpacity
+            style={[styles.actionButton, styles.denyButton]}
+            onPress={() => onAction('Deny', item)}
+          >
+            <Text style={styles.denyButtonText}>Deny</Text>
+          </TouchableOpacity>
+
+          <TouchableOpacity
+            style={[styles.actionButton, styles.acceptButton]}
+            onPress={() => onAction('Accept', item)}
+          >
+            <Text style={styles.actionButtonText}>Accept</Text>
+          </TouchableOpacity>
+
+          <TouchableOpacity
+            style={[styles.actionButton, styles.viewProfileButton]}
+            onPress={() => onViewProfile(item)}
+          >
+            <Text style={styles.viewProfileText}>View Profile</Text>
+          </TouchableOpacity>
+        </View>
+      )}
+
+      {item.statut !== STATUS.PENDING && (
+        <View style={styles.cardActions}>
+          <TouchableOpacity
+            style={[styles.actionButton, styles.viewProfileButton, { flex: 1 }]}
+            onPress={() => onViewProfile(item)}
+          >
+            <Text style={styles.viewProfileText}>View Profile</Text>
+          </TouchableOpacity>
+        </View>
+      )}
     </View>
   );
 };
 
-const ManageScreen = () => {
+const ManageScreen = ({ navigation }) => {
+  const { user } = useAuth();
+  const [demandes, setDemandes] = useState([]);
+  const [loading, setLoading] = useState(true);
   const [modalVisible, setModalVisible] = useState(false);
   const [modalMessage, setModalMessage] = useState('');
+  const [refreshing, setRefreshing] = useState(false);
 
-  const handleAction = (action, companyName) => {
-    setModalMessage(`You ${action.toLowerCase()}ed the request from ${companyName}`);
-    setModalVisible(true);
+  // Fetch demandes when component mounts
+  useEffect(() => {
+    fetchDemandes();
+  }, []);
+
+  const fetchDemandes = async () => {
+    try {
+      setLoading(true);
+      if (!user || !user.id) {
+        console.error('No user ID found');
+        setLoading(false);
+        return;
+      }
+
+      // Fetch demandes where the current user is the destinataire (recipient)
+      const demandeList = await getDemandesByDestinataire(user.id);
+
+      // Enhance demandes with investor details
+      const enhancedDemandes = await Promise.all(
+        demandeList.map(async (demande) => {
+          try {
+            // Get investor details for each demande
+            const investisseur = await getInvestisseurById(demande.expediteurId);
+            return {
+              ...demande,
+              investisseurName: investisseur.name,
+              location: investisseur.location,
+              typeOfInvestments: investisseur.typeOfInvestments,
+              budget: investisseur.budget,
+              profilePicPath: investisseur.profilePicPath
+            };
+          } catch (error) {
+            console.error(`Error fetching investor details for demande ${demande.id}:`, error);
+            return demande;
+          }
+        })
+      );
+
+      setDemandes(enhancedDemandes);
+      setLoading(false);
+    } catch (error) {
+      console.error('Error fetching demandes:', error);
+      setLoading(false);
+    }
   };
 
-  const handleViewProfile = (company) => {
-    // Navigate to profile screen or handle profile view
-    console.log(`Viewing profile for ${company.name}`);
+  const handleRefresh = async () => {
+    setRefreshing(true);
+    await fetchDemandes();
+    setRefreshing(false);
+  };
+
+  const handleAction = async (action, demande) => {
+    try {
+      const newStatus = action === 'Accept' ? STATUS.ACCEPTED : STATUS.REJECTED;
+
+      // Update demande status
+      await updateDemandeStatut(demande.id, newStatus);
+
+      // Update local state
+      setDemandes(demandes.map(item =>
+        item.id === demande.id ? { ...item, statut: newStatus } : item
+      ));
+
+      // Show success message
+      setModalMessage(`You ${action.toLowerCase()}ed the request from ${demande.investisseurName || 'the investor'}`);
+      setModalVisible(true);
+    } catch (error) {
+      console.error(`Error ${action.toLowerCase()}ing demande:`, error);
+      setModalMessage(`Failed to ${action.toLowerCase()} the request. Please try again.`);
+      setModalVisible(true);
+    }
+  };
+
+  const handleViewProfile = (item) => {
+    // Navigate to investor profile screen
+    if (item.expediteurId) {
+      navigation.navigate('InvestorProfile', { investorId: item.expediteurId });
+    } else {
+      setModalMessage('Unable to view profile. Investor details not available.');
+      setModalVisible(true);
+    }
   };
 
   return (
     <SafeAreaView style={styles.safeArea}>
       <StatusBar barStyle="dark-content" backgroundColor="#fff" />
-      
+
       <View style={styles.header}>
-        <Text style={styles.title}>Investor Matches</Text>
-        
+        <Text style={styles.title}>Investor Requests</Text>
+        <TouchableOpacity
+          style={styles.refreshButton}
+          onPress={handleRefresh}
+          disabled={refreshing}
+        >
+          <Text style={styles.refreshText}>Refresh</Text>
+        </TouchableOpacity>
       </View>
-      
-      <Text style={styles.subtitle}>Select suitable investors for your company</Text>
-      
-      <ScrollView contentContainerStyle={styles.container}>
-        {dms.map((item) => (
-          <DMSCard 
-            key={item.id} 
-            item={item} 
-            onAction={handleAction} 
-            onViewProfile={handleViewProfile}
-          />
-        ))}
-      </ScrollView>
+
+      <Text style={styles.subtitle}>Manage investor connection requests</Text>
+
+      {loading ? (
+        <View style={styles.loadingContainer}>
+          <ActivityIndicator size="large" color="#007AFF" />
+          <Text style={styles.loadingText}>Loading requests...</Text>
+        </View>
+      ) : demandes.length === 0 ? (
+        <View style={styles.emptyContainer}>
+          <Text style={styles.emptyText}>No investor requests found</Text>
+        </View>
+      ) : (
+        <ScrollView contentContainerStyle={styles.container}>
+          {demandes.map((item) => (
+            <DemandeCard
+              key={item.id}
+              item={item}
+              onAction={handleAction}
+              onViewProfile={handleViewProfile}
+            />
+          ))}
+        </ScrollView>
+      )}
 
       {/* Feedback Modal */}
       <Modal
@@ -172,16 +286,15 @@ const styles = StyleSheet.create({
     fontWeight: '700',
     color: '#1a2a4a',
   },
-  searchPlaceholder: {
-    width: 36,
-    height: 36,
-    borderRadius: 18,
+  refreshButton: {
+    padding: 8,
     backgroundColor: '#e6ecf5',
-    justifyContent: 'center',
-    alignItems: 'center',
+    borderRadius: 18,
   },
-  searchText: {
-    fontSize: 16,
+  refreshText: {
+    fontSize: 14,
+    color: '#007AFF',
+    fontWeight: '600',
   },
   subtitle: {
     fontSize: 14,
@@ -194,7 +307,26 @@ const styles = StyleSheet.create({
     padding: 16,
     paddingBottom: 80, // Space for nav bar
   },
-  
+  loadingContainer: {
+    flex: 1,
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  loadingText: {
+    marginTop: 10,
+    fontSize: 16,
+    color: '#627187',
+  },
+  emptyContainer: {
+    flex: 1,
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  emptyText: {
+    fontSize: 16,
+    color: '#627187',
+  },
+
   // Card Styles
   card: {
     backgroundColor: '#fff',
@@ -246,7 +378,7 @@ const styles = StyleSheet.create({
     borderRadius: 12,
     alignSelf: 'flex-start',
   },
-  
+
   // Card Content
   cardContent: {
     padding: 16,
@@ -263,6 +395,26 @@ const styles = StyleSheet.create({
     fontSize: 14,
     color: '#3a4a5a',
     lineHeight: 20,
+  },
+  statusBadge: {
+    fontSize: 12,
+    paddingHorizontal: 8,
+    paddingVertical: 2,
+    borderRadius: 12,
+    alignSelf: 'flex-start',
+    fontWeight: '500',
+  },
+  statusPending: {
+    color: '#f59e0b',
+    backgroundColor: '#fef3c7',
+  },
+  statusAccepted: {
+    color: '#10b981',
+    backgroundColor: '#d1fae5',
+  },
+  statusRejected: {
+    color: '#ef4444',
+    backgroundColor: '#fee2e2',
   },
   
   // Card Actions

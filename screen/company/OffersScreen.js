@@ -1,4 +1,4 @@
-// OffersScreen.js
+// DynamicDemandsScreen.js
 import React, { useState, useEffect } from 'react';
 import {
   View,
@@ -10,104 +10,158 @@ import {
   StatusBar,
   Dimensions,
   Animated,
+  ActivityIndicator,
+  Alert,
 } from 'react-native';
 import { useNavigation } from '@react-navigation/native';
 import { Ionicons } from '@expo/vector-icons';
+import { useAuth } from '../../services/AuthContext';
+import {
+  getDemandesByExpediteur,
+  STATUS,
+} from '../../services/DemandeService';
 
 const { width } = Dimensions.get('window');
 
-// Sample offer data with descriptions
-const initialOffers = [
-  { 
-    id: 2, 
-    name: 'Afineety Capital', 
-    date: '20/04/2025, 7:55 AM', 
-    status: 'Accepted',
-    description: 'Proposal for Series A funding with 15% equity stake. Looking for strategic partnership in expanding our market reach.'
-  },
-  { 
-    id: 3, 
-    name: 'CDG Invest', 
-    date: '10/04/2025, 7:55 AM', 
-    status: 'Rejected',
-    description: 'Request for investment in our manufacturing facility expansion. Offering favorable terms for long-term partnership.'
-  },
-  { 
-    id: 4, 
-    name: 'Al Mada', 
-    date: '10/04/2025, 7:55 AM', 
-    status: 'Pending',
-    description: 'Seeking funding for our new product line launch. Projected ROI of 22% within 18 months.'
-  },
-];
-
-// Matched investor data
-const investorData = {
-  'Al Mada': {
-    id: '2',
-    name: 'Al Mada',
-    sector: 'Energy, telecom, banking, mining',
-    description: 'Multisector holding company',
-    latitude: 33.6,
-    longitude: -7.62,
-  },
-  'Afineety Capital': {
-    id: '3',
-    name: 'Afineety Capital',
-    sector: 'Technology, startups',
-    description: 'VC firm focused on tech',
-    latitude: 33.57,
-    longitude: -7.61,
-  },
-  'CDG Invest': {
-    id: '4',
-    name: 'CDG Invest',
-    sector: 'Infrastructure, tourism',
-    description: 'Government-backed investment fund',
-    latitude: 33.59,
-    longitude: -7.60,
-  },
-};
-
-const OffersScreen = ({ route }) => {
+const DynamicDemandsScreen = ({ route }) => {
   const navigation = useNavigation();
-  const [offers, setOffers] = useState(initialOffers);
+  const { user } = useAuth();
+  const [demands, setDemands] = useState([]);
   const [selectedTab, setSelectedTab] = useState('all');
-  
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState(null);
+
+  // Map backend statuses to UI-friendly formats
+  const statusMapping = {
+    [STATUS.PENDING]: 'Pending',
+    [STATUS.ACCEPTED]: 'Accepted',
+    [STATUS.REJECTED]: 'Rejected'
+  };
+
+  // Load demands sent by the current user
+  const loadDemands = async () => {
+    try {
+      setLoading(true);
+      setError(null);
+      let fetchedDemands = [];
+
+      if (!user || !user.id) {
+        console.error('User not authenticated or missing ID');
+        setError('Authentication required');
+        return;
+      }
+
+      // Only fetch demands sent by the current user
+      fetchedDemands = await getDemandesByExpediteur(user.id);
+
+      // Format the demands for display
+      const formattedDemands = fetchedDemands.map(demand => ({
+        id: demand.id,
+        name: demand.destinataireName || 'Unknown Investor', // Show investor name
+        date: new Date(demand.dateCreation).toLocaleString(),
+        status: statusMapping[demand.statut] || 'Unknown',
+        description: demand.message,
+        // Store original backend status for API calls
+        backendStatus: demand.statut,
+        // Store both IDs for reference
+        expediteurId: demand.expediteurId,
+        destinataireId: demand.destinataireId
+      }));
+
+      setDemands(formattedDemands);
+    } catch (err) {
+      console.error('Error loading demands:', err);
+      setError('Failed to load demands. Please try again.');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  // Load demands on initial render and when route params change
+  useEffect(() => {
+    loadDemands();
+  }, [user?.id]);
+
   // Check for updates coming back from the CompanyOfferModal
   useEffect(() => {
-    if (route.params?.updatedOffer) {
-      const { updatedOffer } = route.params;
-      
-      // Update the offers list with the edited offer
-      setOffers(currentOffers => 
-        currentOffers.map(offer => 
-          offer.id === updatedOffer.id ? updatedOffer : offer
+    if (route.params?.updatedDemand) {
+      const { updatedDemand } = route.params;
+
+      // Update the demands list with the edited demand
+      setDemands(currentDemands =>
+        currentDemands.map(demand =>
+          demand.id === updatedDemand.id ? updatedDemand : demand
         )
       );
-      
+
       // Clear the params to prevent repeated updates
-      navigation.setParams({ updatedOffer: null });
+      navigation.setParams({ updatedDemand: null });
     }
-  }, [route.params?.updatedOffer]);
+  }, [route.params?.updatedDemand]);
 
-  // Filtered offers based on selected tab
-  const filteredOffers = selectedTab === 'all' 
-    ? offers 
-    : offers.filter(offer => offer.status.toLowerCase() === selectedTab.toLowerCase());
+  // Refresh demands list when coming back to this screen
+  useEffect(() => {
+    const unsubscribe = navigation.addListener('focus', () => {
+      loadDemands();
+    });
 
-  const handleEditOffer = (offer) => {
-    const investor = investorData[offer.name];
-    if (investor) {
-      // Navigate directly to the CompanyOfferModal with the offer data
-      navigation.navigate('CompanyOfferModal', {
-        offer: {
-          ...offer,
-          investorDetails: investor,
-        },
-        isEditing: offer.status !== 'Rejected'
-      });
+    return unsubscribe;
+  }, [navigation]);
+
+  // Filtered demands based on selected tab
+  const filteredDemands = selectedTab === 'all'
+    ? demands
+    : demands.filter(demand => demand.status.toLowerCase() === selectedTab.toLowerCase());
+
+  // Handle status updates for demands
+  const handleUpdateStatus = async (demand, newStatus) => {
+    try {
+      setLoading(true);
+
+      // Map UI status to backend enum value
+      const backendStatus = Object.keys(statusMapping).find(
+        key => statusMapping[key] === newStatus
+      );
+
+      if (!backendStatus) {
+        throw new Error(`Invalid status: ${newStatus}`);
+      }
+
+      // Call API to update status
+      await updateDemandeStatut(demand.id, backendStatus);
+
+      // Update local state
+      setDemands(currentDemands =>
+        currentDemands.map(item =>
+          item.id === demand.id
+            ? { ...item, status: newStatus, backendStatus }
+            : item
+        )
+      );
+
+      Alert.alert('Success', `Demand status updated to ${newStatus}`);
+    } catch (err) {
+      console.error('Error updating demand status:', err);
+      Alert.alert('Error', 'Failed to update demand status');
+    } finally {
+      setLoading(false);
     }
+  };
+
+  // Handle viewing/editing a demand
+  const handleEditDemand = (demand) => {
+    // Navigate to the edit demand modal with the existing buttons and functionality
+    navigation.navigate('CompanyOfferModal', {
+      offer: {
+        id: demand.id,
+        name: demand.name,
+        date: demand.date,
+        status: demand.status,
+        description: demand.description,
+        // Include any other properties needed for the offer modal
+      },
+      isEditing: demand.status !== 'Rejected'
+    });
   };
 
   const getStatusStyle = (status) => {
@@ -143,11 +197,11 @@ const OffersScreen = ({ route }) => {
       { key: 'accepted', label: 'Accepted' },
       { key: 'rejected', label: 'Rejected' },
     ];
-    
+
     return (
       <View style={styles.tabBarContainer}>
-        <ScrollView 
-          horizontal 
+        <ScrollView
+          horizontal
           showsHorizontalScrollIndicator={false}
           contentContainerStyle={styles.tabBar}
         >
@@ -160,7 +214,7 @@ const OffersScreen = ({ route }) => {
               ]}
               onPress={() => setSelectedTab(tab.key)}
             >
-              <Text 
+              <Text
                 style={[
                   styles.tabText,
                   selectedTab === tab.key && styles.activeTabText
@@ -175,94 +229,129 @@ const OffersScreen = ({ route }) => {
     );
   };
 
-  const getInvestorInitial = (name) => {
-    return name.charAt(0);
+  const getNameInitial = (name) => {
+    return name ? name.charAt(0).toUpperCase() : '?';
   };
+
+  // Decide what actions to show based on demand status
+  const renderActions = (demand) => {
+    return (
+      <TouchableOpacity
+        style={[
+          styles.editButton,
+          demand.status === 'Rejected' && styles.editButtonRejected
+        ]}
+        onPress={() => handleEditDemand(demand)}
+      >
+        <Ionicons
+          name={demand.status === 'Rejected' ? "refresh-outline" : "create-outline"}
+          size={16}
+          color="#fff"
+        />
+        <Text style={styles.editText}>
+          {demand.status === 'Rejected' ? 'New Offer' : 'Edit Offer'}
+        </Text>
+      </TouchableOpacity>
+    );
+  };
+
+  if (loading && demands.length === 0) {
+    return (
+      <SafeAreaView style={[styles.safeArea, styles.centerContent]}>
+        <ActivityIndicator size="large" color="#007AFF" />
+        <Text style={styles.loadingText}>Loading demands...</Text>
+      </SafeAreaView>
+    );
+  }
+
+  if (error && demands.length === 0) {
+    return (
+      <SafeAreaView style={[styles.safeArea, styles.centerContent]}>
+        <Ionicons name="alert-circle-outline" size={64} color="#FF3B30" />
+        <Text style={styles.errorText}>{error}</Text>
+        <TouchableOpacity style={styles.retryButton} onPress={loadDemands}>
+          <Text style={styles.retryButtonText}>Retry</Text>
+        </TouchableOpacity>
+      </SafeAreaView>
+    );
+  }
 
   return (
     <SafeAreaView style={styles.safeArea}>
       <StatusBar barStyle="dark-content" backgroundColor="#e6ecf5" />
-      
+
       {/* Header */}
       <View style={styles.header}>
         <View>
           <Text style={styles.headerTitle}>My Offers</Text>
           <Text style={styles.headerSubtitle}>
-            {filteredOffers.length} {filteredOffers.length === 1 ? 'offer' : 'offers'} {selectedTab !== 'all' ? `(${selectedTab})` : ''}
+            {filteredDemands.length} {filteredDemands.length === 1 ? 'offer' : 'offers'} {selectedTab !== 'all' ? `(${selectedTab})` : ''}
           </Text>
         </View>
-        <TouchableOpacity style={styles.filterButton}>
-          <Ionicons name="options-outline" size={22} color="#007AFF" />
+        <TouchableOpacity style={styles.refreshButton} onPress={loadDemands}>
+          <Ionicons name="refresh-outline" size={22} color="#007AFF" />
         </TouchableOpacity>
       </View>
-      
+
       {/* Tab Bar */}
       {renderTabBar()}
 
-      {/* Offers List */}
-      <ScrollView 
+      {/* Loading overlay */}
+      {loading && demands.length > 0 && (
+        <View style={styles.loadingOverlay}>
+          <ActivityIndicator size="large" color="#007AFF" />
+        </View>
+      )}
+
+      {/* Demands List */}
+      <ScrollView
         contentContainerStyle={styles.scrollContent}
         showsVerticalScrollIndicator={false}
       >
-        {filteredOffers.length === 0 ? (
+        {filteredDemands.length === 0 ? (
           <View style={styles.emptyContainer}>
             <Ionicons name="document-text-outline" size={64} color="#ccc" />
             <Text style={styles.emptyText}>No {selectedTab} offers found</Text>
           </View>
         ) : (
-          filteredOffers.map((offer) => (
-            <Animated.View key={offer.id} style={styles.card}>
+          filteredDemands.map((demand) => (
+            <Animated.View key={demand.id} style={styles.card}>
               <View style={styles.cardHeader}>
                 <View style={styles.companyInfo}>
                   <View style={styles.logoPlaceholder}>
-                    <Text style={styles.logoText}>{getInvestorInitial(offer.name)}</Text>
+                    <Text style={styles.logoText}>{getNameInitial(demand.name)}</Text>
                   </View>
                   <View>
-                    <Text style={styles.name}>{offer.name}</Text>
-                    <Text style={styles.sector}>{investorData[offer.name]?.sector || ''}</Text>
+                    <Text style={styles.name}>{demand.name || 'Unknown'}</Text>
+                    <Text style={styles.date}>Created: {demand.date}</Text>
                   </View>
                 </View>
-                <View style={getStatusBadgeStyle(offer.status)}>
-                  <Text style={styles.statusText}>{offer.status}</Text>
-                </View>
-              </View>
-              
-              <View style={styles.divider} />
-              
-              <View style={styles.tableContainer}>
-                <View style={styles.offerDetails}>
-                  <View style={styles.detailItem}>
-                    <Ionicons name="calendar-outline" size={18} color="#777" />
-                    <Text style={styles.detailText}>{offer.date}</Text>
-                  </View>
-                </View>
-              </View>
-              
-              <View style={styles.cardFooter}>
-                <TouchableOpacity
-                  style={[
-                    styles.editButton,
-                    offer.status === 'Rejected' && styles.editButtonRejected
-                  ]}
-                  onPress={() => handleEditOffer(offer)}
-                >
-                  <Ionicons 
-                    name={offer.status === 'Rejected' ? "refresh-outline" : "create-outline"} 
-                    size={16} 
-                    color="#fff" 
-                  />
-                  <Text style={styles.editText}>
-                    {offer.status === 'Rejected' ? 'New Offer' : 'Edit Offer'}
+                <View style={getStatusBadgeStyle(demand.status)}>
+                  <Text style={[styles.statusText, getStatusStyle(demand.status)]}>
+                    {demand.status}
                   </Text>
-                </TouchableOpacity>
+                </View>
+              </View>
+
+              <View style={styles.divider} />
+
+              {demand.description && (
+                <View style={styles.descriptionContainer}>
+                  <Text style={styles.descriptionTitle}>Message:</Text>
+                  <Text style={styles.descriptionText}>{demand.description}</Text>
+                </View>
+              )}
+
+              <View style={styles.cardFooter}>
+                {renderActions(demand)}
               </View>
             </Animated.View>
           ))
         )}
       </ScrollView>
-      
+
       {/* FAB */}
-      <TouchableOpacity 
+      <TouchableOpacity
         style={styles.fab}
         onPress={() => navigation.navigate('CompanyOfferModal', { isEditing: false })}
       >
@@ -272,12 +361,46 @@ const OffersScreen = ({ route }) => {
   );
 };
 
-export default OffersScreen;
+export default DynamicDemandsScreen;
 
 const styles = StyleSheet.create({
   safeArea: {
     flex: 1,
     backgroundColor: '#e6ecf5',
+  },
+  centerContent: {
+    justifyContent: 'center',
+    alignItems: 'center',
+    padding: 20,
+  },
+  loadingText: {
+    fontSize: 16,
+    color: '#555',
+    marginTop: 12,
+  },
+  errorText: {
+    fontSize: 16,
+    color: '#FF3B30',
+    marginTop: 12,
+    textAlign: 'center',
+  },
+  retryButton: {
+    marginTop: 20,
+    paddingVertical: 10,
+    paddingHorizontal: 20,
+    backgroundColor: '#007AFF',
+    borderRadius: 8,
+  },
+  retryButtonText: {
+    color: '#fff',
+    fontWeight: '600',
+  },
+  loadingOverlay: {
+    ...StyleSheet.absoluteFillObject,
+    backgroundColor: 'rgba(255, 255, 255, 0.7)',
+    justifyContent: 'center',
+    alignItems: 'center',
+    zIndex: 1000,
   },
   header: {
     flexDirection: 'row',
@@ -298,7 +421,7 @@ const styles = StyleSheet.create({
     color: '#777',
     marginTop: 2,
   },
-  filterButton: {
+  refreshButton: {
     width: 40,
     height: 40,
     borderRadius: 20,
@@ -389,7 +512,7 @@ const styles = StyleSheet.create({
     fontWeight: 'bold',
     color: '#333',
   },
-  sector: {
+  date: {
     fontSize: 13,
     color: '#777',
     marginTop: 2,
@@ -446,34 +569,75 @@ const styles = StyleSheet.create({
     height: 1,
     backgroundColor: '#f0f0f0',
   },
-  tableContainer: {
+  descriptionContainer: {
     padding: 16,
+    paddingBottom: 8,
   },
-  offerDetails: {
-    justifyContent: 'space-between',
-    flexWrap: 'wrap',
-    alignSelf: 'center',
-  },
-  detailItem: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    marginBottom: 8,
-    marginRight: 16,
-  },
-  detailText: {
-    marginLeft: 6,
+  descriptionTitle: {
     fontSize: 14,
+    fontWeight: '600',
     color: '#555',
+    marginBottom: 4,
+  },
+  descriptionText: {
+    fontSize: 14,
+    color: '#333',
+    lineHeight: 20,
   },
   cardFooter: {
     padding: 16,
     paddingTop: 8,
     justifyContent: 'space-between',
   },
+  actionButtonsRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    marginVertical: 10,
+  },
+  acceptButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: '#34C759',
+    paddingVertical: 10,
+    paddingHorizontal: 15,
+    borderRadius: 6,
+    justifyContent: 'center',
+    flex: 1,
+    marginRight: 8,
+  },
+  rejectButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: '#FF3B30',
+    paddingVertical: 10,
+    paddingHorizontal: 15,
+    borderRadius: 6,
+    justifyContent: 'center',
+    flex: 1,
+    marginLeft: 8,
+  },
+  actionButtonText: {
+    color: '#fff',
+    fontWeight: '600',
+    fontSize: 14,
+    marginLeft: 5,
+  },
   editButton: {
     flexDirection: 'row',
     alignItems: 'center',
     backgroundColor: '#007AFF',
+    paddingVertical: 10,
+    paddingHorizontal: 12,
+    borderRadius: 6,
+    justifyContent: 'center',
+    alignSelf: 'center',
+    marginVertical: 10,
+    width: 120,
+  },
+  viewButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: '#8E8E93',
     paddingVertical: 10,
     paddingHorizontal: 12,
     borderRadius: 6,

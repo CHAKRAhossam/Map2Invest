@@ -1,5 +1,5 @@
 // InvestorOffersScreen.js
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import {
   View,
   Text,
@@ -10,82 +10,148 @@ import {
   StatusBar,
   Dimensions,
   Animated,
+  ActivityIndicator,
+  Alert,
 } from 'react-native';
 import { useNavigation } from '@react-navigation/native';
 import { Ionicons } from '@expo/vector-icons';
-// Note: We're not importing the modal directly here
+import { useAuth } from '../../services/AuthContext';
+import { getDemandesByExpediteur, getDemandesByDestinataire } from '../../services/DemandeService';
+import { getEntrepriseById } from '../../services/EntrepriseService';
 
 const { width } = Dimensions.get('window');
 
-const offers = [
-  { 
-    id: 1, 
-    name: 'TechHive', 
-    date: '21/04/2025, 9:30 AM', 
-    status: 'Pending', 
-    description: 'I am interested in investing in your AI platform solution. I believe there is significant potential for growth in this sector and would like to discuss terms.'
-  },
-  { 
-    id: 2, 
-    name: 'GreenEnergy Co', 
-    date: '18/04/2025, 4:15 PM', 
-    status: 'Accepted',
-    description: 'After reviewing your renewable energy solutions, I would like to invest in your solar panel technology. Your approach to sustainability aligns with my investment goals.'
-  },
-  { 
-    id: 3, 
-    name: 'AgriSmart Ltd', 
-    date: '12/04/2025, 11:00 AM', 
-    status: 'Rejected',
-    description: 'I am proposing an investment in your smart farming analytics platform. The agricultural tech space shows promising growth opportunities that I would like to be a part of.'
-  },
-];
-
-const companyData = {
-  'TechHive': {
-    id: '10',
-    name: 'TechHive',
-    sector: 'Software, SaaS, AI',
-    description: 'Innovative startup in AI-powered platforms',
-    latitude: 33.59,
-    longitude: -7.63,
-  },
-  'GreenEnergy Co': {
-    id: '11',
-    name: 'GreenEnergy Co',
-    sector: 'Renewable Energy',
-    description: 'Solar and wind energy solutions provider',
-    latitude: 33.61,
-    longitude: -7.60,
-  },
-  'AgriSmart Ltd': {
-    id: '12',
-    name: 'AgriSmart Ltd',
-    sector: 'Agritech',
-    description: 'Smart farming technologies and analytics',
-    latitude: 33.58,
-    longitude: -7.65,
-  },
+// Map backend status to UI friendly status
+const mapStatutToStatus = (statut) => {
+  switch (statut) {
+    case 'EN_ATTENTE':
+      return 'Pending';
+    case 'ACCEPTEE':
+      return 'Accepted';
+    case 'REFUSEE':
+      return 'Rejected';
+    default:
+      return statut;
+  }
 };
 
-const InvestorOffersScreen = ({ route }) => {
+const InvestorOffersScreen = () => {
   const navigation = useNavigation();
+  const { user } = useAuth();
   const [selectedTab, setSelectedTab] = useState('all');
-  
+  const [offers, setOffers] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [companyDetails, setCompanyDetails] = useState({});
+
+  useEffect(() => {
+    loadOffers();
+  }, [user]);
+
+  const loadOffers = async () => {
+    if (!user || !user.id) {
+      console.error('No user ID available');
+      setLoading(false);
+      return;
+    }
+
+    try {
+      setLoading(true);
+
+      // For investors, we need to fetch the requests they've sent
+      let fetchedOffers = [];
+
+      if (user.role === 'INVESTISSEUR') {
+        // Get offers that this investor has sent to companies
+        const sentOffers = await getDemandesByExpediteur(user.id);
+        fetchedOffers = sentOffers;
+      }
+
+      // First pass: Collect all unique company IDs
+      const companyIds = fetchedOffers.map(offer =>
+        user.role === 'INVESTISSEUR' ? offer.destinataireId : offer.expediteurId
+      );
+
+      const uniqueCompanyIds = [...new Set(companyIds)];
+
+      // Second pass: Fetch all company details in parallel
+      const companyDetailsPromises = uniqueCompanyIds.map(async (companyId) => {
+        try {
+          const company = await getEntrepriseById(companyId);
+          return { id: companyId, company };
+        } catch (error) {
+          console.error(`Failed to fetch company details for ID ${companyId}:`, error);
+          return { id: companyId, company: null };
+        }
+      });
+
+      // Wait for all company details to be fetched
+      const fetchedCompanyDetails = await Promise.all(companyDetailsPromises);
+
+      // Convert to object format
+      const companyDetailsObj = {};
+      fetchedCompanyDetails.forEach(item => {
+        companyDetailsObj[item.id] = item.company;
+      });
+
+      setCompanyDetails(companyDetailsObj);
+
+      // Now transform offers with the fetched company details
+      const transformedOffers = fetchedOffers.map(offer => {
+        const companyId = user.role === 'INVESTISSEUR' ? offer.destinataireId : offer.expediteurId;
+        const company = companyDetailsObj[companyId] || {};
+
+        return {
+          id: offer.id,
+          name: company.name || 'Unknown Company',
+          date: new Date(offer.createdAt).toLocaleString(),
+          status: mapStatutToStatus(offer.statut),
+          description: offer.message,
+          companyDetails: {
+            id: companyId,
+            name: company.name || 'Unknown Company',
+            sector: company.businessSector || 'Unknown Sector',
+            description: company.description || 'No description available',
+            latitude: company.latitude,
+            longitude: company.longitude,
+          }
+        };
+      });
+
+      setOffers(transformedOffers);
+    } catch (error) {
+      console.error('Error loading offers:', error);
+      Alert.alert('Error', 'Failed to load investment offers. Please try again later.');
+    } finally {
+      setLoading(false);
+    }
+  };
+
   // Filtered offers based on selected tab
-  const filteredOffers = selectedTab === 'all' 
-    ? offers 
+  const filteredOffers = selectedTab === 'all'
+    ? offers
     : offers.filter(offer => offer.status.toLowerCase() === selectedTab.toLowerCase());
 
-  const handleEditOffer = (offer) => {
-    // Navigate to the separate modal screen with offer data
-    navigation.navigate('InvestorOfferModal', {
-      offer: {
-        ...offer,
-        companyDetails: companyData[offer.name]
-      },
-      isEditing: offer.status !== 'Rejected'
-    });
+  const handleOfferAction = (offer) => {
+    // For rejected offers, allow creating a new offer
+    if (offer.status === 'Rejected') {
+      navigation.navigate('InvestorOfferModal', {
+        offer: offer,
+        isEditing: false
+      });
+    }
+    // For pending offers, allow editing
+    else if (offer.status === 'Pending') {
+      navigation.navigate('InvestorOfferModal', {
+        offer: offer,
+        isEditing: true
+      });
+    }
+    // For accepted offers, just view details (no editing)
+    else if (offer.status === 'Accepted') {
+      navigation.navigate('InvestorOfferDetails', {
+        offer: offer
+      });
+    }
   };
 
   const getStatusStyle = (status) => {
@@ -121,11 +187,11 @@ const InvestorOffersScreen = ({ route }) => {
       { key: 'accepted', label: 'Accepted' },
       { key: 'rejected', label: 'Rejected' },
     ];
-    
+
     return (
       <View style={styles.tabBarContainer}>
-        <ScrollView 
-          horizontal 
+        <ScrollView
+          horizontal
           showsHorizontalScrollIndicator={false}
           contentContainerStyle={styles.tabBar}
         >
@@ -138,7 +204,7 @@ const InvestorOffersScreen = ({ route }) => {
               ]}
               onPress={() => setSelectedTab(tab.key)}
             >
-              <Text 
+              <Text
                 style={[
                   styles.tabText,
                   selectedTab === tab.key && styles.activeTabText
@@ -154,13 +220,56 @@ const InvestorOffersScreen = ({ route }) => {
   };
 
   const getCompanyInitial = (name) => {
-    return name.charAt(0);
+    return name?.charAt(0) || '?';
+  };
+
+  const getActionButtonText = (status) => {
+    switch (status) {
+      case 'Accepted':
+        return 'View Details';
+      case 'Rejected':
+        return 'New Offer';
+      case 'Pending':
+        return 'Edit Offer';
+      default:
+        return 'View';
+    }
+  };
+
+  const getActionButtonIcon = (status) => {
+    switch (status) {
+      case 'Accepted':
+        return 'eye-outline';
+      case 'Rejected':
+        return 'refresh-outline';
+      case 'Pending':
+        return 'create-outline';
+      default:
+        return 'eye-outline';
+    }
+  };
+
+  const getActionButtonStyle = (status) => {
+    switch (status) {
+      case 'Accepted':
+        return styles.viewButton;
+      case 'Rejected':
+        return styles.newOfferButton;
+      case 'Pending':
+        return styles.editButton;
+      default:
+        return styles.viewButton;
+    }
+  };
+
+  const refreshOffers = () => {
+    loadOffers();
   };
 
   return (
     <SafeAreaView style={styles.safeArea}>
       <StatusBar barStyle="dark-content" backgroundColor="#f6f9f6" />
-      
+
       {/* Header */}
       <View style={styles.header}>
         <View>
@@ -169,20 +278,25 @@ const InvestorOffersScreen = ({ route }) => {
             {filteredOffers.length} {filteredOffers.length === 1 ? 'offer' : 'offers'} {selectedTab !== 'all' ? `(${selectedTab})` : ''}
           </Text>
         </View>
-        <TouchableOpacity style={styles.filterButton}>
-          <Ionicons name="options-outline" size={22} color="#34C759" />
+        <TouchableOpacity style={styles.filterButton} onPress={refreshOffers}>
+          <Ionicons name="refresh-outline" size={22} color="#34C759" />
         </TouchableOpacity>
       </View>
-      
+
       {/* Tab Bar */}
       {renderTabBar()}
 
       {/* Offers List */}
-      <ScrollView 
+      <ScrollView
         contentContainerStyle={styles.scrollContent}
         showsVerticalScrollIndicator={false}
       >
-        {filteredOffers.length === 0 ? (
+        {loading ? (
+          <View style={styles.emptyContainer}>
+            <ActivityIndicator size="large" color="#34C759" />
+            <Text style={styles.emptyText}>Loading offers...</Text>
+          </View>
+        ) : filteredOffers.length === 0 ? (
           <View style={styles.emptyContainer}>
             <Ionicons name="document-text-outline" size={64} color="#ccc" />
             <Text style={styles.emptyText}>No {selectedTab} offers found</Text>
@@ -197,16 +311,16 @@ const InvestorOffersScreen = ({ route }) => {
                   </View>
                   <View>
                     <Text style={styles.name}>{offer.name}</Text>
-                    <Text style={styles.sector}>{companyData[offer.name]?.sector || ''}</Text>
+                    <Text style={styles.sector}>{offer.companyDetails?.sector || ''}</Text>
                   </View>
                 </View>
                 <View style={getStatusBadgeStyle(offer.status)}>
-                  <Text style={styles.statusText}>{offer.status}</Text>
+                  <Text style={[styles.statusText, getStatusStyle(offer.status)]}>{offer.status}</Text>
                 </View>
               </View>
-              
+
               <View style={styles.divider} />
-              
+
               <View style={styles.tableContainer}>
                 <View style={styles.offerDetails}>
                   <View style={styles.detailItem}>
@@ -214,23 +328,25 @@ const InvestorOffersScreen = ({ route }) => {
                     <Text style={styles.detailText}>{offer.date}</Text>
                   </View>
                 </View>
+                <View style={styles.descriptionContainer}>
+                  <Text numberOfLines={2} style={styles.descriptionText}>
+                    {offer.description}
+                  </Text>
+                </View>
               </View>
-              
+
               <View style={styles.cardFooter}>
                 <TouchableOpacity
-                  style={[
-                    styles.editButton,
-                    offer.status === 'Rejected' && styles.editButtonRejected
-                  ]}
-                  onPress={() => handleEditOffer(offer)}
+                  style={getActionButtonStyle(offer.status)}
+                  onPress={() => handleOfferAction(offer)}
                 >
-                  <Ionicons 
-                    name={offer.status === 'Rejected' ? "refresh-outline" : "create-outline"} 
-                    size={16} 
-                    color="#fff" 
+                  <Ionicons
+                    name={getActionButtonIcon(offer.status)}
+                    size={16}
+                    color="#fff"
                   />
-                  <Text style={styles.editText}>
-                    {offer.status === 'Rejected' ? 'New Offer' : 'Edit Offer'}
+                  <Text style={styles.actionButtonText}>
+                    {getActionButtonText(offer.status)}
                   </Text>
                 </TouchableOpacity>
               </View>
@@ -238,11 +354,11 @@ const InvestorOffersScreen = ({ route }) => {
           ))
         )}
       </ScrollView>
-      
-      {/* FAB */}
-      <TouchableOpacity 
+
+      {/* FAB to create a new offer */}
+      <TouchableOpacity
         style={styles.fab}
-        onPress={() => navigation.navigate('InvestorDashboard')}
+        onPress={() => navigation.navigate('InvestorCreateOffer')}
       >
         <Ionicons name="add" size={28} color="#FFF" />
       </TouchableOpacity>
@@ -430,7 +546,6 @@ const styles = StyleSheet.create({
   offerDetails: {
     justifyContent: 'space-between',
     flexWrap: 'wrap',
-    alignSelf: 'center', // centers the button horizontally
   },
   detailItem: {
     flexDirection: 'row',
@@ -443,27 +558,50 @@ const styles = StyleSheet.create({
     fontSize: 14,
     color: '#555',
   },
+  descriptionContainer: {
+    marginTop: 8,
+  },
+  descriptionText: {
+    fontSize: 14,
+    color: '#666',
+    lineHeight: 20,
+  },
   cardFooter: {
     padding: 16,
     paddingTop: 8,
-    justifyContent: 'space-between',
+    alignItems: 'center',
   },
   editButton: {
     flexDirection: 'row',
     alignItems: 'center',
     backgroundColor: '#34C759',
-    paddingVertical: 10, // smaller vertical padding
-    paddingHorizontal: 12, // reduced horizontal padding
+    paddingVertical: 10,
+    paddingHorizontal: 12,
     borderRadius: 6,
     justifyContent: 'center',
-    alignSelf: 'center', // centers the button horizontally
-    marginVertical: 10,  // adds vertical spacing around the button
-    width: 120, // fixed width for smaller button
+    width: 120,
   },
-  editButtonRejected: {
+  newOfferButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
     backgroundColor: '#FF9500',
+    paddingVertical: 10,
+    paddingHorizontal: 12,
+    borderRadius: 6,
+    justifyContent: 'center',
+    width: 120,
   },
-  editText: {
+  viewButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: '#007AFF',
+    paddingVertical: 10,
+    paddingHorizontal: 12,
+    borderRadius: 6,
+    justifyContent: 'center',
+    width: 120,
+  },
+  actionButtonText: {
     color: '#fff',
     fontWeight: '600',
     fontSize: 14,
