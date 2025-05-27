@@ -57,37 +57,44 @@ stages:
               npm ci --cache $(NPM_CACHE_FOLDER)
             displayName: 'Install Dependencies'
 
-          # Check for ESLint configuration
-          - script: |
+          # Windows-compatible ESLint check
+          - powershell: |
               cd $(projectDirectory)
-              if [ -f "node_modules/.bin/eslint" ]; then
-                echo "ESLint is already installed"
-              elif grep -q '"eslint"' package.json || grep -q '"lint"' package.json; then
-                echo "ESLint configuration found but not installed"
+              $hasEslint = Test-Path "node_modules\.bin\eslint.cmd"
+              $hasLintScript = Select-String -Path "package.json" -Pattern '"lint"' -Quiet
+              $hasEslintDep = Select-String -Path "package.json" -Pattern '"eslint"' -Quiet
+              
+              if ($hasEslint) {
+                Write-Host "ESLint is already installed"
+              } elseif ($hasEslintDep -or $hasLintScript) {
+                Write-Host "ESLint configuration found but not installed"
                 npm install eslint --save-dev
-              else
-                echo "No ESLint configuration found"
-              fi
+              } else {
+                Write-Host "No ESLint configuration found"
+              }
             displayName: 'Check ESLint Setup'
             condition: succeeded()
 
-          # Run linting only if configured
-          - script: |
+          # Windows-compatible linting step
+          - powershell: |
               cd $(projectDirectory)
-              if grep -q '"lint"' package.json; then
-                echo "Running lint script"
+              $hasLintScript = Select-String -Path "package.json" -Pattern '"lint"' -Quiet
+              $hasEslint = Test-Path "node_modules\.bin\eslint.cmd"
+              
+              if ($hasLintScript) {
+                Write-Host "Running lint script"
                 npm run lint
-              elif [ -f "node_modules/.bin/eslint" ]; then
-                echo "Running default ESLint check"
+              } elseif ($hasEslint) {
+                Write-Host "Running default ESLint check"
                 npx eslint .
-              else
-                echo "No linting configuration found - skipping"
+              } else {
+                Write-Host "No linting configuration found - skipping"
                 exit 0
-              fi
+              }
             displayName: 'Run Linting'
             condition: succeededOrFailed()
 
-          # Rest of your existing steps remain unchanged...
+          # Rest of your pipeline steps remain unchanged...
           # Run tests with coverage
           - script: |
               cd $(projectDirectory)
