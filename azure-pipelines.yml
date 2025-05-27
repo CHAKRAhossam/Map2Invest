@@ -12,7 +12,10 @@ pool:
     - nodejs
 
 variables:
-  projectDirectory: '$(System.DefaultWorkingDirectory)/map2invest-mobile'
+  buildConfiguration: 'Release'
+  projectDirectory: 'C:\Map2Invest\map2invest-mobile'
+  NODE_VERSION: '18.x'
+  NPM_CACHE_FOLDER: $(Pipeline.Workspace)/.npm
 
 stages:
   - stage: Build
@@ -24,13 +27,36 @@ stages:
           # Setup Node.js environment
           - task: NodeTool@0
             inputs:
-              versionSpec: '18.x'
+              versionSpec: $(NODE_VERSION)
             displayName: 'Install Node.js'
+
+          # Verify environment
+          - script: |
+              echo "Node Version:"
+              node --version
+              echo "NPM Version:"
+              npm --version
+              echo "Project Directory: $(projectDirectory)"
+            displayName: 'Verify Environment'
+
+          # Cache npm dependencies
+          - task: Cache@2
+            displayName: 'Cache npm packages'
+            inputs:
+              key: 'npm | "$(Agent.OS)" | $(projectDirectory)/package-lock.json'
+              restoreKeys: |
+                npm | "$(Agent.OS)"
+              path: $(NPM_CACHE_FOLDER)
+
+          # Set npm cache directory
+          - script: |
+              npm config set cache $(NPM_CACHE_FOLDER)
+            displayName: 'Configure npm cache'
 
           # Install dependencies
           - script: |
               cd $(projectDirectory)
-              npm ci
+              npm ci --cache $(NPM_CACHE_FOLDER)
             displayName: 'Install Dependencies'
 
           # Run linting
@@ -38,36 +64,79 @@ stages:
               cd $(projectDirectory)
               npm run lint
             displayName: 'Run ESLint'
+            condition: succeededOrFailed()
 
-          # Run tests
+          # Run tests with coverage
           - script: |
               cd $(projectDirectory)
-              npm test
-            displayName: 'Run Tests'
+              npm test -- --coverage --watchAll=false --ci
+            displayName: 'Run Tests with Coverage'
 
-          # Build Android app (JavaScript bundle only)
+          # Publish test results (if using Jest with JUnit reporter)
+          - task: PublishTestResults@2
+            displayName: 'Publish Test Results'
+            inputs:
+              testResultsFormat: 'JUnit'
+              testResultsFiles: '$(projectDirectory)/test-results/junit.xml'
+              testRunTitle: 'Jest Tests'
+            condition: succeededOrFailed()
+
+          # Publish code coverage results
+          - task: PublishCodeCoverageResults@1
+            displayName: 'Publish Code Coverage Report'
+            inputs:
+              codeCoverageTool: 'Cobertura'
+              summaryFileLocation: '$(projectDirectory)/coverage/cobertura-coverage.xml'
+              reportDirectory: '$(projectDirectory)/coverage'
+            condition: succeededOrFailed()
+
+          # Build Android app (JavaScript bundle)
           - script: |
               cd $(projectDirectory)
-              npx react-native bundle --platform android --dev false --entry-file index.js --bundle-output android-bundle.js
+              npx react-native bundle --platform android --dev false --entry-file index.js --bundle-output android-bundle.js --assets-dest android-assets/
             displayName: 'Build Android Bundle'
 
-          # Build iOS app (JavaScript bundle only)
+          # Build iOS app (JavaScript bundle)
           - script: |
               cd $(projectDirectory)
-              npx react-native bundle --platform ios --dev false --entry-file index.js --bundle-output ios-bundle.js
+              npx react-native bundle --platform ios --dev false --entry-file index.js --bundle-output ios-bundle.js --assets-dest ios-assets/
             displayName: 'Build iOS Bundle'
 
-          # Copy bundles to artifacts
+          # Build Metro bundle for production
+          - script: |
+              cd $(projectDirectory)
+              npx metro build --out $(Build.ArtifactStagingDirectory)/metro-bundle.js --dev false
+            displayName: 'Build Metro Bundle'
+            condition: succeededOrFailed()
+
+          # Copy bundles and assets to artifacts
           - task: CopyFiles@2
             inputs:
               sourceFolder: '$(projectDirectory)'
-              contents: '*-bundle.js'
+              contents: |
+                *-bundle.js
+                android-assets/**
+                ios-assets/**
+                package.json
+                package-lock.json
               targetFolder: '$(Build.ArtifactStagingDirectory)'
-            displayName: 'Copy JavaScript Bundles'
+            displayName: 'Copy Build Artifacts'
+            condition: succeededOrFailed()
+
+          # Copy coverage reports to artifacts
+          - task: CopyFiles@2
+            inputs:
+              sourceFolder: '$(projectDirectory)/coverage'
+              contents: '**'
+              targetFolder: '$(Build.ArtifactStagingDirectory)/coverage'
+            displayName: 'Copy Coverage Reports'
+            condition: succeededOrFailed()
 
           # Publish the artifacts
           - task: PublishBuildArtifacts@1
             inputs:
               pathToPublish: '$(Build.ArtifactStagingDirectory)'
-              artifactName: 'mobile-bundles'
+              artifactName: 'mobile-artifacts'
+              publishLocation: 'Container'
             displayName: 'Publish Build Artifacts'
+            condition: succeededOrFailed()
