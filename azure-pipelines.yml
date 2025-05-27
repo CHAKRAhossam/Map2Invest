@@ -8,8 +8,7 @@ trigger:
 
 pool:
   name: 'Map2Invest-Local-Agents'
-  demands:
-    - nodejs
+
 
 variables:
   buildConfiguration: 'Release'
