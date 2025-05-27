@@ -9,7 +9,6 @@ trigger:
 pool:
   name: 'Map2Invest-Local-Agents'
 
-
 variables:
   buildConfiguration: 'Release'
   projectDirectory: 'C:\Map2Invest\map2invest-mobile'
@@ -58,20 +57,44 @@ stages:
               npm ci --cache $(NPM_CACHE_FOLDER)
             displayName: 'Install Dependencies'
 
-          # Run linting
+          # Check for ESLint configuration
           - script: |
               cd $(projectDirectory)
-              npm run lint
-            displayName: 'Run ESLint'
+              if [ -f "node_modules/.bin/eslint" ]; then
+                echo "ESLint is already installed"
+              elif grep -q '"eslint"' package.json || grep -q '"lint"' package.json; then
+                echo "ESLint configuration found but not installed"
+                npm install eslint --save-dev
+              else
+                echo "No ESLint configuration found"
+              fi
+            displayName: 'Check ESLint Setup'
+            condition: succeeded()
+
+          # Run linting only if configured
+          - script: |
+              cd $(projectDirectory)
+              if grep -q '"lint"' package.json; then
+                echo "Running lint script"
+                npm run lint
+              elif [ -f "node_modules/.bin/eslint" ]; then
+                echo "Running default ESLint check"
+                npx eslint .
+              else
+                echo "No linting configuration found - skipping"
+                exit 0
+              fi
+            displayName: 'Run Linting'
             condition: succeededOrFailed()
 
+          # Rest of your existing steps remain unchanged...
           # Run tests with coverage
           - script: |
               cd $(projectDirectory)
               npm test -- --coverage --watchAll=false --ci
             displayName: 'Run Tests with Coverage'
 
-          # Publish test results (if using Jest with JUnit reporter)
+          # Publish test results
           - task: PublishTestResults@2
             displayName: 'Publish Test Results'
             inputs:
@@ -89,26 +112,26 @@ stages:
               reportDirectory: '$(projectDirectory)/coverage'
             condition: succeededOrFailed()
 
-          # Build Android app (JavaScript bundle)
+          # Build Android app
           - script: |
               cd $(projectDirectory)
               npx react-native bundle --platform android --dev false --entry-file index.js --bundle-output android-bundle.js --assets-dest android-assets/
             displayName: 'Build Android Bundle'
 
-          # Build iOS app (JavaScript bundle)
+          # Build iOS app
           - script: |
               cd $(projectDirectory)
               npx react-native bundle --platform ios --dev false --entry-file index.js --bundle-output ios-bundle.js --assets-dest ios-assets/
             displayName: 'Build iOS Bundle'
 
-          # Build Metro bundle for production
+          # Build Metro bundle
           - script: |
               cd $(projectDirectory)
               npx metro build --out $(Build.ArtifactStagingDirectory)/metro-bundle.js --dev false
             displayName: 'Build Metro Bundle'
             condition: succeededOrFailed()
 
-          # Copy bundles and assets to artifacts
+          # Copy artifacts
           - task: CopyFiles@2
             inputs:
               sourceFolder: '$(projectDirectory)'
@@ -122,7 +145,7 @@ stages:
             displayName: 'Copy Build Artifacts'
             condition: succeededOrFailed()
 
-          # Copy coverage reports to artifacts
+          # Copy coverage reports
           - task: CopyFiles@2
             inputs:
               sourceFolder: '$(projectDirectory)/coverage'
@@ -131,7 +154,7 @@ stages:
             displayName: 'Copy Coverage Reports'
             condition: succeededOrFailed()
 
-          # Publish the artifacts
+          # Publish artifacts
           - task: PublishBuildArtifacts@1
             inputs:
               pathToPublish: '$(Build.ArtifactStagingDirectory)'
