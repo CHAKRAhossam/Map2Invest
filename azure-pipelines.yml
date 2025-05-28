@@ -94,21 +94,42 @@ stages:
             displayName: 'Run Linting'
             condition: succeededOrFailed()
 
-          # Rest of your pipeline steps remain unchanged...
-          # Run tests with coverage
-          - script: |
+          # Check for test configuration
+          - powershell: |
               cd $(projectDirectory)
-              npm test -- --coverage --watchAll=false --ci
-            displayName: 'Run Tests with Coverage'
+              $hasTestScript = Select-String -Path "package.json" -Pattern '"test"' -Quiet
+              $hasJest = Test-Path "node_modules\.bin\jest.cmd"
+              
+              if (-not $hasTestScript -and -not $hasJest) {
+                Write-Host "No test configuration found - skipping tests"
+                exit 0
+              }
+            displayName: 'Check Test Setup'
+            condition: succeeded()
 
-          # Publish test results
+          # Run tests with coverage if configured
+          - powershell: |
+              cd $(projectDirectory)
+              $hasTestScript = Select-String -Path "package.json" -Pattern '"test"' -Quiet
+              
+              if ($hasTestScript) {
+                Write-Host "Running test script from package.json"
+                npm test -- --coverage --watchAll=false --ci
+              } else {
+                Write-Host "Running default Jest tests"
+                npx jest --coverage --watchAll=false --ci
+              }
+            displayName: 'Run Tests with Coverage'
+            condition: succeeded()
+
+          # Publish test results (if using Jest with JUnit reporter)
           - task: PublishTestResults@2
             displayName: 'Publish Test Results'
             inputs:
               testResultsFormat: 'JUnit'
               testResultsFiles: '$(projectDirectory)/test-results/junit.xml'
               testRunTitle: 'Jest Tests'
-            condition: succeededOrFailed()
+            condition: and(succeededOrFailed(), eq(variables['Agent.OS'], 'Windows_NT'))
 
           # Publish code coverage results
           - task: PublishCodeCoverageResults@1
@@ -117,28 +138,28 @@ stages:
               codeCoverageTool: 'Cobertura'
               summaryFileLocation: '$(projectDirectory)/coverage/cobertura-coverage.xml'
               reportDirectory: '$(projectDirectory)/coverage'
-            condition: succeededOrFailed()
+            condition: and(succeededOrFailed(), eq(variables['Agent.OS'], 'Windows_NT'))
 
-          # Build Android app
+          # Build Android app (JavaScript bundle)
           - script: |
               cd $(projectDirectory)
               npx react-native bundle --platform android --dev false --entry-file index.js --bundle-output android-bundle.js --assets-dest android-assets/
             displayName: 'Build Android Bundle'
 
-          # Build iOS app
+          # Build iOS app (JavaScript bundle)
           - script: |
               cd $(projectDirectory)
               npx react-native bundle --platform ios --dev false --entry-file index.js --bundle-output ios-bundle.js --assets-dest ios-assets/
             displayName: 'Build iOS Bundle'
 
-          # Build Metro bundle
+          # Build Metro bundle for production
           - script: |
               cd $(projectDirectory)
               npx metro build --out $(Build.ArtifactStagingDirectory)/metro-bundle.js --dev false
             displayName: 'Build Metro Bundle'
             condition: succeededOrFailed()
 
-          # Copy artifacts
+          # Copy bundles and assets to artifacts
           - task: CopyFiles@2
             inputs:
               sourceFolder: '$(projectDirectory)'
@@ -152,7 +173,7 @@ stages:
             displayName: 'Copy Build Artifacts'
             condition: succeededOrFailed()
 
-          # Copy coverage reports
+          # Copy coverage reports to artifacts
           - task: CopyFiles@2
             inputs:
               sourceFolder: '$(projectDirectory)/coverage'
@@ -161,7 +182,7 @@ stages:
             displayName: 'Copy Coverage Reports'
             condition: succeededOrFailed()
 
-          # Publish artifacts
+          # Publish the artifacts
           - task: PublishBuildArtifacts@1
             inputs:
               pathToPublish: '$(Build.ArtifactStagingDirectory)'
