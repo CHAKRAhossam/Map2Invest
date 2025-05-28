@@ -1,13 +1,18 @@
-// eslint.config.js
-import js from '@eslint/js';
+// eslint.config.js - CommonJS format for React Native
+const js = require('@eslint/js');
 
-export default [
+module.exports = [
   js.configs.recommended,
   {
     files: ['**/*.{js,jsx,ts,tsx}'],
     languageOptions: {
       ecmaVersion: 2022,
       sourceType: 'module',
+      parserOptions: {
+        ecmaFeatures: {
+          jsx: true
+        }
+      },
       globals: {
         // Node.js globals
         console: 'readonly',
@@ -21,22 +26,26 @@ export default [
         clearTimeout: 'readonly',
         setInterval: 'readonly',
         clearInterval: 'readonly',
-
+        
         // React Native globals
         __DEV__: 'readonly',
         fetch: 'readonly',
         navigator: 'readonly',
-
+        
         // React globals
         React: 'readonly',
         JSX: 'readonly'
       }
     },
     rules: {
-      'no-unused-vars': 'warn',
+      'no-unused-vars': ['warn', { 
+        'argsIgnorePattern': '^_',
+        'varsIgnorePattern': '^_'
+      }],
       'no-console': 'off', // Allow console in React Native
       'semi': ['error', 'always'],
-      'quotes': ['error', 'single']
+      'quotes': ['error', 'single'],
+      'comma-dangle': ['error', 'always-multiline']
     }
   },
   {
@@ -46,7 +55,9 @@ export default [
       'ios/**',
       '**/*.bundle.js',
       '**/android-assets/**',
-      '**/ios-assets/**'
+      '**/ios-assets/**',
+      'metro.config.js',
+      'babel.config.js'
     ]
   }
 ];
