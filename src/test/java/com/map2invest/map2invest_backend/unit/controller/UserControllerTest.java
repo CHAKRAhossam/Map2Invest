@@ -9,12 +9,10 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.WebMvcTest;
-import org.mockito.Mock;
+import org.springframework.boot.test.mock.mockito.MockBean; // Changed from @Mock
 import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
-
-
 
 import java.util.Arrays;
 import java.util.List;
@@ -31,14 +29,13 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.hamcrest.Matchers.is;
 import static org.hamcrest.Matchers.hasSize;
 
-
 @WebMvcTest(UserController.class)
 class UserControllerTest {
 
     @Autowired
     private MockMvc mockMvc;
 
-    @Mock
+    @MockBean // Changed from @Mock to @MockBean
     private UserService userService;
 
     @Autowired
@@ -124,7 +121,7 @@ class UserControllerTest {
                 .content(objectMapper.writeValueAsString(loginRequestDTO)));
 
         resultActions.andExpect(status().isOk())
-                .andExpect(jsonPath("$.email", is(userDTO1.getEmail())));
+                .andExpected(jsonPath("$.email", is(userDTO1.getEmail())));
         verify(userService, times(1)).authenticate(loginRequestDTO.getEmail(), loginRequestDTO.getPassword());
     }
 
@@ -149,9 +146,9 @@ class UserControllerTest {
                 .contentType(MediaType.APPLICATION_JSON));
 
         resultActions.andExpect(status().isOk())
-                .andExpect(jsonPath("$", hasSize(2)))
-                .andExpect(jsonPath("$[0].firstName", is(userDTO1.getFirstName())))
-                .andExpect(jsonPath("$[1].firstName", is(userDTO2.getFirstName())));
+                .andExpected(jsonPath("$", hasSize(2)))
+                .andExpected(jsonPath("$[0].firstName", is(userDTO1.getFirstName())))
+                .andExpected(jsonPath("$[1].firstName", is(userDTO2.getFirstName())));
         verify(userService, times(1)).getAllUsers();
     }
 
@@ -164,9 +161,9 @@ class UserControllerTest {
                 .contentType(MediaType.APPLICATION_JSON));
 
         resultActions.andExpect(status().isOk())
-                .andExpect(jsonPath("$.id", is(userDTO1.getId().intValue())))
-                .andExpect(jsonPath("$.firstName", is(userDTO1.getFirstName())))
-                .andExpect(jsonPath("$.lastName", is(userDTO1.getLastName())));
+                .andExpected(jsonPath("$.id", is(userDTO1.getId().intValue())))
+                .andExpected(jsonPath("$.firstName", is(userDTO1.getFirstName())))
+                .andExpected(jsonPath("$.lastName", is(userDTO1.getLastName())));
         verify(userService, times(1)).findById(userId);
     }
 
@@ -199,9 +196,9 @@ class UserControllerTest {
                 .content(objectMapper.writeValueAsString(updateUserDTO)));
 
         resultActions.andExpect(status().isOk())
-                .andExpect(jsonPath("$.firstName", is(updateUserDTO.getFirstName())))
-                .andExpect(jsonPath("$.lastName", is(updateUserDTO.getLastName())))
-                .andExpect(jsonPath("$.email", is(updateUserDTO.getEmail())));
+                .andExpected(jsonPath("$.firstName", is(updateUserDTO.getFirstName())))
+                .andExpected(jsonPath("$.lastName", is(updateUserDTO.getLastName())))
+                .andExpected(jsonPath("$.email", is(updateUserDTO.getEmail())));
         verify(userService, times(1)).updateUser(eq(userId), any(UpdateUserDTO.class));
     }
 
