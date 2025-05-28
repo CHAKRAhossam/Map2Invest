@@ -1,6 +1,7 @@
-const js = require('@eslint/js');
+// eslint.config.mjs
+import js from '@eslint/js';
 
-module.exports = [
+export default [
   js.configs.recommended,
   {
     languageOptions: {
