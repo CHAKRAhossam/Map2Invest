@@ -100,7 +100,7 @@ stages:
               try {
                 if ($hasLintScript) {
                   Write-Host "Running lint script from package.json..."
-                  npm run lint || $true
+                  npm run lint; if ($LASTEXITCODE -ne 0) { $true }
                 } else {
                   Write-Host "Running default ESLint check..."
                   npx eslint . --ext .js,.jsx,.ts,.tsx || $true
