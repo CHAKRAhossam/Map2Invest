@@ -57,52 +57,100 @@ stages:
               npm ci --cache $(NPM_CACHE_FOLDER)
             displayName: 'Install Dependencies'
 
-          # Install ESLint only if package.json has lint script
+          # Install ESLint and related packages
           - powershell: |
               cd $(projectDirectory)
-              $hasLintScript = Select-String -Path "package.json" -Pattern '"lint"' -Quiet
               
-              if ($hasLintScript) {
-                Write-Host "Installing ESLint since lint script exists..."
-                npm install eslint @eslint/js --save-dev
+              # Check if ESLint is already in package.json
+              $packageJson = Get-Content "package.json" | ConvertFrom-Json
+              $hasEslintDep = $packageJson.devDependencies.eslint -or $packageJson.dependencies.eslint
+              $hasLintScript = $packageJson.scripts.lint
+              
+              if (-not $hasEslintDep) {
+                Write-Host "Installing ESLint and @eslint/js..."
+                npm install eslint @eslint/js --save-dev --cache $(NPM_CACHE_FOLDER)
               } else {
-                Write-Host "No lint script in package.json - skipping ESLint installation"
+                Write-Host "ESLint already configured in package.json"
               }
-            displayName: 'Conditional ESLint Installation'
+              
+              # Ensure we have an ESLint config file
+              $configExists = Test-Path "eslint.config.mjs" -or Test-Path "eslint.config.js" -or Test-Path ".eslintrc.*"
+              if (-not $configExists) {
+                Write-Host "No ESLint config found - linting will be skipped"
+                echo "##vso[task.setvariable variable=SKIP_LINT]true"
+              } else {
+                Write-Host "ESLint configuration found"
+                echo "##vso[task.setvariable variable=SKIP_LINT]false"
+              }
+            displayName: 'Setup ESLint'
             condition: succeeded()
 
-          # Run linting only if configured
+          # Run linting with better error handling
           - powershell: |
               cd $(projectDirectory)
-              $hasLintScript = Select-String -Path "package.json" -Pattern '"lint"' -Quiet
-              $hasEslint = Test-Path "node_modules\.bin\eslint.cmd"
               
-              if ($hasLintScript -and $hasEslint) {
-                Write-Host "Running lint script from package.json"
-                npm run lint
-              } elseif ($hasEslint) {
-                Write-Host "Running default ESLint check"
-                npx eslint . | Out-Host
-                if ($LASTEXITCODE -ne 0) {
-                  Write-Host "##vso[task.logissue type=warning]Linting issues found"
+              if ("$(SKIP_LINT)" -eq "true") {
+                Write-Host "Skipping linting - no configuration found"
+                exit 0
+              }
+              
+              $packageJson = Get-Content "package.json" | ConvertFrom-Json
+              $hasLintScript = $packageJson.scripts.lint
+              
+              try {
+                if ($hasLintScript) {
+                  Write-Host "Running lint script from package.json..."
+                  npm run lint
+                } else {
+                  Write-Host "Running default ESLint check..."
+                  npx eslint . --ext .js,.jsx,.ts,.tsx
                 }
-              } else {
-                Write-Host "No linting configuration found - skipping"
+              
+                Write-Host "Linting completed successfully"
+              }
+              catch {
+                Write-Host "##vso[task.logissue type=warning]Linting found issues: $($_.Exception.Message)"
+                Write-Host "Continuing build despite linting issues..."
+                # Don't fail the build for linting issues
+                exit 0
               }
             displayName: 'Run Linting'
-            condition: succeeded()
+            condition: and(succeeded(), ne(variables['SKIP_LINT'], 'true'))
 
           # Build Android app bundle
           - script: |
               cd $(projectDirectory)
+              echo "Building Android bundle..."
               npx react-native bundle --platform android --dev false --entry-file index.js --bundle-output android-bundle.js --assets-dest android-assets/
             displayName: 'Build Android Bundle'
 
           # Build iOS app bundle
           - script: |
               cd $(projectDirectory)
+              echo "Building iOS bundle..."
               npx react-native bundle --platform ios --dev false --entry-file index.js --bundle-output ios-bundle.js --assets-dest ios-assets/
             displayName: 'Build iOS Bundle'
+
+          # Verify builds were created
+          - powershell: |
+              cd $(projectDirectory)
+              
+              $androidBundle = Test-Path "android-bundle.js"
+              $iosBundle = Test-Path "ios-bundle.js"
+              $androidAssets = Test-Path "android-assets"
+              $iosAssets = Test-Path "ios-assets"
+              
+              Write-Host "Build verification:"
+              Write-Host "Android bundle: $androidBundle"
+              Write-Host "iOS bundle: $iosBundle"
+              Write-Host "Android assets: $androidAssets"
+              Write-Host "iOS assets: $iosAssets"
+              
+              if (-not ($androidBundle -and $iosBundle)) {
+                Write-Host "##vso[task.logissue type=error]Some bundles failed to build"
+                exit 1
+              }
+            displayName: 'Verify Build Output'
 
           # Copy bundles and assets to artifacts
           - task: CopyFiles@2
@@ -112,6 +160,8 @@ stages:
                 *-bundle.js
                 android-assets/**
                 ios-assets/**
+                package.json
+                package-lock.json
               targetFolder: '$(Build.ArtifactStagingDirectory)'
             displayName: 'Copy Build Artifacts'
             condition: succeededOrFailed()

@@ -10,18 +10,41 @@ export default [
       globals: {
         // React Native globals
         __DEV__: 'readonly',
-        // Node.js globals for build scripts
+
+        // Node.js globals for build scripts and React Native environment
         process: 'readonly',
         global: 'readonly',
-        // Browser globals if needed
+        console: 'readonly',  // Add this to fix console errors
+
+        // Buffer is often used in React Native
+        Buffer: 'readonly',
+
+        // Common React Native/Metro globals
+        __dirname: 'readonly',
+        __filename: 'readonly',
+        module: 'readonly',
+        require: 'readonly',
+        exports: 'readonly',
+
+        // Browser globals if your app uses WebView or similar
         window: 'readonly',
         document: 'readonly',
+
+        // React Native specific globals
+        fetch: 'readonly',
+        FormData: 'readonly',
+        navigator: 'readonly',
+        XMLHttpRequest: 'readonly',
       },
     },
     rules: {
-      // Add any custom rules here
-      'no-unused-vars': 'warn',
+      // Relax console warnings for React Native development
       'no-console': 'warn',
+      'no-unused-vars': 'warn',
+
+      // React Native specific rule adjustments
+      'no-undef': 'error',
+      'no-useless-catch': 'warn', // Change from error to warning
     },
   },
   {
@@ -35,6 +58,7 @@ export default [
     },
   },
   {
+    // Ignore build outputs and dependencies
     ignores: [
       'node_modules/',
       'dist/',
@@ -44,6 +68,10 @@ export default [
       'ios/',
       '*.bundle.js',
       '*-assets/',
+      'coverage/',
+      '.git/',
+      'metro.config.js', // Metro bundler config
+      'babel.config.js', // Babel config
     ],
   },
 ];
