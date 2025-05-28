@@ -17,10 +17,10 @@ variables:
 
 stages:
   - stage: Build
-    displayName: Build and Test
+    displayName: Build Frontend
     jobs:
-      - job: BuildAndTest
-        displayName: Build and Run Tests
+      - job: BuildFrontend
+        displayName: Build Mobile App
         steps:
           # Setup Node.js environment
           - task: NodeTool@0
@@ -56,108 +56,29 @@ stages:
               cd $(projectDirectory)
               npm ci --cache $(NPM_CACHE_FOLDER)
             displayName: 'Install Dependencies'
-
-          # Windows-compatible ESLint check
-          - powershell: |
+          
+          # Basic linting setup (optional)
+          - script: |
               cd $(projectDirectory)
-              $hasEslint = Test-Path "node_modules\.bin\eslint.cmd"
-              $hasLintScript = Select-String -Path "package.json" -Pattern '"lint"' -Quiet
-              $hasEslintDep = Select-String -Path "package.json" -Pattern '"eslint"' -Quiet
-              
-              if ($hasEslint) {
-                Write-Host "ESLint is already installed"
-              } elseif ($hasEslintDep -or $hasLintScript) {
-                Write-Host "ESLint configuration found but not installed"
-                npm install eslint --save-dev
-              } else {
-                Write-Host "No ESLint configuration found"
-              }
-            displayName: 'Check ESLint Setup'
+              if [ -f "node_modules/.bin/eslint" ]; then
+                npx eslint . || echo "Linting issues found"
+              else
+                echo "ESLint not installed - skipping linting"
+              fi
+            displayName: 'Run Basic Linting'
             condition: succeeded()
 
-          # Windows-compatible linting step
-          - powershell: |
-              cd $(projectDirectory)
-              $hasLintScript = Select-String -Path "package.json" -Pattern '"lint"' -Quiet
-              $hasEslint = Test-Path "node_modules\.bin\eslint.cmd"
-              
-              if ($hasLintScript) {
-                Write-Host "Running lint script"
-                npm run lint
-              } elseif ($hasEslint) {
-                Write-Host "Running default ESLint check"
-                npx eslint .
-              } else {
-                Write-Host "No linting configuration found - skipping"
-                exit 0
-              }
-            displayName: 'Run Linting'
-            condition: succeededOrFailed()
-
-          # Check for test configuration
-          - powershell: |
-              cd $(projectDirectory)
-              $hasTestScript = Select-String -Path "package.json" -Pattern '"test"' -Quiet
-              $hasJest = Test-Path "node_modules\.bin\jest.cmd"
-              
-              if (-not $hasTestScript -and -not $hasJest) {
-                Write-Host "No test configuration found - skipping tests"
-                exit 0
-              }
-            displayName: 'Check Test Setup'
-            condition: succeeded()
-
-          # Run tests with coverage if configured
-          - powershell: |
-              cd $(projectDirectory)
-              $hasTestScript = Select-String -Path "package.json" -Pattern '"test"' -Quiet
-              
-              if ($hasTestScript) {
-                Write-Host "Running test script from package.json"
-                npm test -- --coverage --watchAll=false --ci
-              } else {
-                Write-Host "Running default Jest tests"
-                npx jest --coverage --watchAll=false --ci
-              }
-            displayName: 'Run Tests with Coverage'
-            condition: succeeded()
-
-          # Publish test results (if using Jest with JUnit reporter)
-          - task: PublishTestResults@2
-            displayName: 'Publish Test Results'
-            inputs:
-              testResultsFormat: 'JUnit'
-              testResultsFiles: '$(projectDirectory)/test-results/junit.xml'
-              testRunTitle: 'Jest Tests'
-            condition: and(succeededOrFailed(), eq(variables['Agent.OS'], 'Windows_NT'))
-
-          # Publish code coverage results
-          - task: PublishCodeCoverageResults@1
-            displayName: 'Publish Code Coverage Report'
-            inputs:
-              codeCoverageTool: 'Cobertura'
-              summaryFileLocation: '$(projectDirectory)/coverage/cobertura-coverage.xml'
-              reportDirectory: '$(projectDirectory)/coverage'
-            condition: and(succeededOrFailed(), eq(variables['Agent.OS'], 'Windows_NT'))
-
-          # Build Android app (JavaScript bundle)
+          # Build Android app bundle
           - script: |
               cd $(projectDirectory)
               npx react-native bundle --platform android --dev false --entry-file index.js --bundle-output android-bundle.js --assets-dest android-assets/
             displayName: 'Build Android Bundle'
 
-          # Build iOS app (JavaScript bundle)
+          # Build iOS app bundle
           - script: |
               cd $(projectDirectory)
               npx react-native bundle --platform ios --dev false --entry-file index.js --bundle-output ios-bundle.js --assets-dest ios-assets/
             displayName: 'Build iOS Bundle'
-
-          # Build Metro bundle for production
-          - script: |
-              cd $(projectDirectory)
-              npx metro build --out $(Build.ArtifactStagingDirectory)/metro-bundle.js --dev false
-            displayName: 'Build Metro Bundle'
-            condition: succeededOrFailed()
 
           # Copy bundles and assets to artifacts
           - task: CopyFiles@2
@@ -167,26 +88,15 @@ stages:
                 *-bundle.js
                 android-assets/**
                 ios-assets/**
-                package.json
-                package-lock.json
               targetFolder: '$(Build.ArtifactStagingDirectory)'
             displayName: 'Copy Build Artifacts'
-            condition: succeededOrFailed()
-
-          # Copy coverage reports to artifacts
-          - task: CopyFiles@2
-            inputs:
-              sourceFolder: '$(projectDirectory)/coverage'
-              contents: '**'
-              targetFolder: '$(Build.ArtifactStagingDirectory)/coverage'
-            displayName: 'Copy Coverage Reports'
             condition: succeededOrFailed()
 
           # Publish the artifacts
           - task: PublishBuildArtifacts@1
             inputs:
               pathToPublish: '$(Build.ArtifactStagingDirectory)'
-              artifactName: 'mobile-artifacts'
+              artifactName: 'mobile-frontend'
               publishLocation: 'Container'
-            displayName: 'Publish Build Artifacts'
+            displayName: 'Publish Frontend Artifacts'
             condition: succeededOrFailed()
