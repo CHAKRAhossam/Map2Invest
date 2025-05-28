@@ -35,6 +35,9 @@ export default [
         FormData: 'readonly',
         navigator: 'readonly',
         XMLHttpRequest: 'readonly',
+
+        setTimeout: 'readonly',
+        clearTimeout: 'readonly',
       },
     },
     rules: {
