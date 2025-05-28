@@ -57,19 +57,37 @@ stages:
               npm ci --cache $(NPM_CACHE_FOLDER)
             displayName: 'Install Dependencies'
 
-          # Windows-compatible linting check
+          # Install ESLint only if package.json has lint script
           - powershell: |
               cd $(projectDirectory)
+              $hasLintScript = Select-String -Path "package.json" -Pattern '"lint"' -Quiet
+              
+              if ($hasLintScript) {
+                Write-Host "Installing ESLint since lint script exists..."
+                npm install eslint --save-dev
+              } else {
+                Write-Host "No lint script in package.json - skipping ESLint installation"
+              }
+            displayName: 'Conditional ESLint Installation'
+            condition: succeeded()
+
+          # Run linting only if configured
+          - powershell: |
+              cd $(projectDirectory)
+              $hasLintScript = Select-String -Path "package.json" -Pattern '"lint"' -Quiet
               $hasEslint = Test-Path "node_modules\.bin\eslint.cmd"
               
-              if ($hasEslint) {
-                Write-Host "Running ESLint"
+              if ($hasLintScript -and $hasEslint) {
+                Write-Host "Running lint script from package.json"
+                npm run lint
+              } elseif ($hasEslint) {
+                Write-Host "Running default ESLint check"
                 npx eslint . | Out-Host
                 if ($LASTEXITCODE -ne 0) {
                   Write-Host "##vso[task.logissue type=warning]Linting issues found"
                 }
               } else {
-                Write-Host "ESLint not installed - skipping linting"
+                Write-Host "No linting configuration found - skipping"
               }
             displayName: 'Run Linting'
             condition: succeeded()
