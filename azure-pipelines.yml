@@ -64,7 +64,7 @@ stages:
               
               if ($hasLintScript) {
                 Write-Host "Installing ESLint since lint script exists..."
-                npm install eslint --save-dev
+                npm install eslint @eslint/js --save-dev
               } else {
                 Write-Host "No lint script in package.json - skipping ESLint installation"
               }
