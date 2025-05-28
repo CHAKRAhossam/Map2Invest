@@ -1,3 +1,4 @@
+// eslint.config.js
 import js from '@eslint/js';
 
 export default [
@@ -7,14 +8,8 @@ export default [
     languageOptions: {
       ecmaVersion: 2022,
       sourceType: 'module',
-      parserOptions: {
-        ecmaFeatures: {
-          jsx: true
-        }
-      },
       globals: {
-        // React Native and Node.js globals
-        __DEV__: 'readonly',
+        // Node.js globals
         console: 'readonly',
         global: 'readonly',
         require: 'readonly',
@@ -26,48 +21,32 @@ export default [
         clearTimeout: 'readonly',
         setInterval: 'readonly',
         clearInterval: 'readonly',
-        // React globals
-        React: 'readonly',
-        JSX: 'readonly',
-        // Additional common globals
+
+        // React Native globals
+        __DEV__: 'readonly',
         fetch: 'readonly',
         navigator: 'readonly',
-        window: 'readonly',
-        document: 'readonly'
+
+        // React globals
+        React: 'readonly',
+        JSX: 'readonly'
       }
     },
     rules: {
-      // Basic rules
-      'no-unused-vars': ['warn', { 
-        'argsIgnorePattern': '^_',
-        'varsIgnorePattern': '^_'
-      }],
-      'no-console': 'off', // Often needed in React Native for debugging
+      'no-unused-vars': 'warn',
+      'no-console': 'off', // Allow console in React Native
       'semi': ['error', 'always'],
-      'quotes': ['error', 'single'],
-      'comma-dangle': ['error', 'always-multiline'],
-      
-      // React Native specific
-      'no-undef': 'error',
-      'no-mixed-spaces-and-tabs': 'error',
-      'indent': ['error', 2],
-      'eol-last': 'error',
-      'no-trailing-spaces': 'error'
+      'quotes': ['error', 'single']
     }
   },
   {
-    // Ignore common directories and files
     ignores: [
       'node_modules/**',
       'android/**',
       'ios/**',
       '**/*.bundle.js',
       '**/android-assets/**',
-      '**/ios-assets/**',
-      'metro.config.js',
-      'babel.config.js',
-      '**/*.test.js',
-      '**/*.spec.js'
+      '**/ios-assets/**'
     ]
   }
 ];
