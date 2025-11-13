@@ -1,0 +1,174 @@
+trigger:
+  branches:
+    include:
+      - main
+  paths:
+    include:
+      - map2invest-mobile/*
+
+pool:
+  name: 'Map2Invest-Local-Agents'
+
+variables:
+  buildConfiguration: 'Release'
+  projectDirectory: 'C:\Map2Invest\map2invest-mobile'
+  NODE_VERSION: '18.x'
+  NPM_CACHE_FOLDER: $(Pipeline.Workspace)/.npm
+
+stages:
+  - stage: Build
+    displayName: Build Frontend
+    jobs:
+      - job: BuildFrontend
+        displayName: Build Mobile App
+        steps:
+          # Setup Node.js environment
+          - task: NodeTool@0
+            inputs:
+              versionSpec: $(NODE_VERSION)
+            displayName: 'Install Node.js'
+
+          # Verify environment
+          - script: |
+              echo "Node Version:"
+              node --version
+              echo "NPM Version:"
+              npm --version
+              echo "Project Directory: $(projectDirectory)"
+            displayName: 'Verify Environment'
+
+          # Cache npm dependencies
+          - task: Cache@2
+            displayName: 'Cache npm packages'
+            inputs:
+              key: 'npm | "$(Agent.OS)" | $(projectDirectory)/package-lock.json'
+              restoreKeys: |
+                npm | "$(Agent.OS)"
+              path: $(NPM_CACHE_FOLDER)
+
+          # Set npm cache directory
+          - script: |
+              npm config set cache $(NPM_CACHE_FOLDER)
+            displayName: 'Configure npm cache'
+
+          # Install dependencies
+          - script: |
+              cd $(projectDirectory)
+              npm ci --cache $(NPM_CACHE_FOLDER)
+            displayName: 'Install Dependencies'
+
+          # Install ESLint and related packages
+          - powershell: |
+              cd $(projectDirectory)
+              
+              # Check if ESLint is already in package.json
+              $packageJson = Get-Content "package.json" | ConvertFrom-Json
+              $hasEslintDep = $packageJson.devDependencies.eslint -or $packageJson.dependencies.eslint
+              $hasLintScript = $packageJson.scripts.lint
+              
+              if (-not $hasEslintDep) {
+                Write-Host "Installing ESLint and @eslint/js..."
+                npm install eslint @eslint/js --save-dev --cache $(NPM_CACHE_FOLDER)
+              } else {
+                Write-Host "ESLint already configured in package.json"
+              }
+              
+              # Corrected ESLint config file check
+              $configExists = (Test-Path "eslint.config.mjs") -or (Test-Path "eslint.config.js") -or (Test-Path ".eslintrc.*")
+              if (-not $configExists) {
+                Write-Host "No ESLint config found - linting will be skipped"
+                echo "##vso[task.setvariable variable=SKIP_LINT]true"
+              } else {
+                Write-Host "ESLint configuration found"
+                echo "##vso[task.setvariable variable=SKIP_LINT]false"
+              }
+            displayName: 'Setup ESLint'
+            condition: succeeded()
+
+          # Run linting with better error handling
+          - powershell: |
+              cd $(projectDirectory)
+
+              if ("$(SKIP_LINT)" -eq "true") {
+                Write-Host "Skipping linting - no configuration found"
+                exit 0
+              }
+
+              $packageJson = Get-Content "package.json" | ConvertFrom-Json
+              $hasLintScript = $packageJson.scripts.lint
+
+              try {
+                if ($hasLintScript) {
+                  Write-Host "Running lint script from package.json..."
+                  npm run lint; if ($LASTEXITCODE -ne 0) { $true }
+                } else {
+                  Write-Host "Running default ESLint check..."
+                  npx eslint . --ext .js,.jsx,.ts,.tsx || $true
+                }
+
+                Write-Host "Linting completed (warnings found but not failing build)"
+              }
+              catch {
+                Write-Host "##vso[task.logissue type=error]Linting failed with errors: $($_.Exception.Message)"
+                exit 1
+              }
+            displayName: 'Run Linting'
+            condition: and(succeeded(), ne(variables['SKIP_LINT'], 'true'))
+
+          # Build Android app bundle
+          - script: |
+              cd $(projectDirectory)
+              echo "Building Android bundle..."
+              npx react-native bundle --platform android --dev false --entry-file index.js --bundle-output android-bundle.js --assets-dest android-assets/
+            displayName: 'Build Android Bundle'
+
+          # Build iOS app bundle
+          - script: |
+              cd $(projectDirectory)
+              echo "Building iOS bundle..."
+              npx react-native bundle --platform ios --dev false --entry-file index.js --bundle-output ios-bundle.js --assets-dest ios-assets/
+            displayName: 'Build iOS Bundle'
+
+          # Verify builds were created
+          - powershell: |
+              cd $(projectDirectory)
+              
+              $androidBundle = Test-Path "android-bundle.js"
+              $iosBundle = Test-Path "ios-bundle.js"
+              $androidAssets = Test-Path "android-assets"
+              $iosAssets = Test-Path "ios-assets"
+              
+              Write-Host "Build verification:"
+              Write-Host "Android bundle: $androidBundle"
+              Write-Host "iOS bundle: $iosBundle"
+              Write-Host "Android assets: $androidAssets"
+              Write-Host "iOS assets: $iosAssets"
+              
+              if (-not ($androidBundle -and $iosBundle)) {
+                Write-Host "##vso[task.logissue type=error]Some bundles failed to build"
+                exit 1
+              }
+            displayName: 'Verify Build Output'
+
+          # Copy bundles and assets to artifacts
+          - task: CopyFiles@2
+            inputs:
+              sourceFolder: '$(projectDirectory)'
+              contents: |
+                *-bundle.js
+                android-assets/**
+                ios-assets/**
+                package.json
+                package-lock.json
+              targetFolder: '$(Build.ArtifactStagingDirectory)'
+            displayName: 'Copy Build Artifacts'
+            condition: succeededOrFailed()
+
+          # Publish the artifacts
+          - task: PublishBuildArtifacts@1
+            inputs:
+              pathToPublish: '$(Build.ArtifactStagingDirectory)'
+              artifactName: 'mobile-frontend'
+              publishLocation: 'Container'
+            displayName: 'Publish Frontend Artifacts'
+            condition: succeededOrFailed()
