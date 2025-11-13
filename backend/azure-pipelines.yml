@@ -1,0 +1,106 @@
+trigger:
+  branches:
+    include:
+      - main
+  paths:
+    include:
+      - map2invest-backend/*
+
+pool:
+  name: 'Map2Invest-Local-Agents'
+  demands:
+    - java
+    - maven
+
+variables:
+  buildConfiguration: 'Release'
+  projectDirectory: 'C:\Map2Invest\map2invest-backend'
+  MAVEN_CACHE_FOLDER: $(Pipeline.Workspace)/.m2/repository
+  MAVEN_OPTS: '-Dmaven.repo.local=$(MAVEN_CACHE_FOLDER)'
+  JAVA_HOME: 'C:\Program Files\Java\jdk-24'
+  MAVEN_HOME: 'C:\Program Files\Maven\apache-maven-3.9.9'
+
+stages:
+  - stage: Build
+    displayName: Build and Test
+    jobs:
+      - job: BuildAndTest
+        displayName: Build and Run Tests
+        steps:
+          # First, properly set the PATH without circular reference
+          - powershell: |
+              $newPath = "$env:JAVA_HOME\bin;$env:MAVEN_HOME\bin;$env:PATH"
+              Write-Host "##vso[task.setvariable variable=PATH]$newPath"
+              Write-Host "Updated PATH: $newPath"
+            displayName: 'Set Environment Path'
+
+          # Verify environment
+          - script: |
+              echo "Java Version:"
+              java -version
+              echo "Maven Version:"
+              mvn -version
+              echo "JAVA_HOME: $JAVA_HOME"
+              echo "MAVEN_HOME: $MAVEN_HOME"
+            displayName: 'Verify Environment'
+
+          # Setup Maven environment
+          - task: MavenAuthenticate@0
+            displayName: 'Maven Authenticate'
+            inputs:
+              artifactsFeeds: ''
+
+          # Cache Maven dependencies
+          - task: Cache@2
+            displayName: Cache Maven packages
+            inputs:
+              key: 'maven | "$(Agent.OS)" | $(projectDirectory)/pom.xml'
+              restoreKeys: |
+                maven | "$(Agent.OS)"
+              path: $(MAVEN_CACHE_FOLDER)
+
+          # Build and test
+          - script: |
+              mvn clean verify -B $(MAVEN_OPTS) -Dspring.profiles.active=test
+            displayName: 'Build and Test'
+            env:
+              JAVA_HOME: $(JAVA_HOME)
+              MAVEN_HOME: $(MAVEN_HOME)
+
+          # Generate code coverage report
+          - script: |
+              mvn jacoco:report -B $(MAVEN_OPTS)
+            displayName: 'Generate Code Coverage Report'
+
+          # Publish test results
+          - task: PublishTestResults@2
+            displayName: 'Publish Test Results'
+            inputs:
+              testResultsFiles: '**/surefire-reports/TEST-*.xml'
+              testRunTitle: 'Test Results'
+            condition: succeededOrFailed()
+
+          # Publish code coverage results
+          - task: PublishCodeCoverageResults@1
+            displayName: 'Publish Code Coverage Report'
+            inputs:
+              codeCoverageTool: 'JaCoCo'
+              summaryFileLocation: '$(projectDirectory)/target/site/jacoco/jacoco.xml'
+              reportDirectory: '$(projectDirectory)/target/site/jacoco'
+
+          # Publish artifacts
+          - task: CopyFiles@2
+            displayName: 'Copy JAR files'
+            inputs:
+              SourceFolder: '$(projectDirectory)/target'
+              Contents: '*.jar'
+              TargetFolder: '$(Build.ArtifactStagingDirectory)'
+            condition: succeededOrFailed()
+
+          - task: PublishBuildArtifacts@1
+            displayName: 'Publish Artifacts'
+            inputs:
+              PathtoPublish: '$(Build.ArtifactStagingDirectory)'
+              ArtifactName: 'backend-artifacts'
+              publishLocation: 'Container'
+            condition: succeededOrFailed()
