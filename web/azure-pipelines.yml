@@ -1,0 +1,68 @@
+trigger:
+  branches:
+    include:
+      - main
+  paths:
+    include:
+      - map2invest-web/*
+
+pool:
+  name: 'Map2Invest-Local-Agents'
+  demands:
+    - nodejs
+
+variables:
+  projectDirectory: '$(System.DefaultWorkingDirectory)/map2invest-web'
+
+stages:
+  - stage: Build
+    displayName: Build and Test
+    jobs:
+      - job: BuildAndTest
+        displayName: Build and Run Tests
+        steps:
+          # Setup Node.js environment
+          - task: NodeTool@0
+            inputs:
+              versionSpec: '18.x'
+            displayName: 'Install Node.js'
+
+          # Install dependencies
+          - script: |
+              cd $(projectDirectory)
+              npm ci
+            displayName: 'Install Dependencies'
+
+          # Run linting
+          - script: |
+              cd $(projectDirectory)
+              npm run lint
+            displayName: 'Run ESLint'
+
+          # Run tests
+          - script: |
+              cd $(projectDirectory)
+              npm test
+            displayName: 'Run Tests'
+
+          # Build the application
+          - script: |
+              cd $(projectDirectory)
+              npm run build
+            displayName: 'Build Application'
+
+          # Copy build files to staging
+          - task: CopyFiles@2
+            inputs:
+              sourceFolder: '$(projectDirectory)/.next'
+              contents: '**/*'
+              targetFolder: '$(Build.ArtifactStagingDirectory)'
+            displayName: 'Copy Build Output'
+
+          # Publish the artifacts
+          - task: PublishBuildArtifacts@1
+            inputs:
+              pathToPublish: '$(Build.ArtifactStagingDirectory)'
+              artifactName: 'web-frontend'
+            displayName: 'Publish Build Artifacts'
+            
